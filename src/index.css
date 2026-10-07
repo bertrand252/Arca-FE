@@ -1,6 +1,92 @@
 @import "tailwindcss";
 
 /* Design tokens: the only place colors and fonts are defined.
-   Fill from the FYP text/color styles in Figma (verified, not guessed). */
+   Values mirror the "FYP" color and text styles in the Figma file "Arca NAS". */
 @theme {
+  --color-background: #e5e1d8; /* FYP/Background */
+  --color-primary: #111111; /* FYP/Primary */
+  --color-secondary: #666666; /* FYP/Secondary */
+  --color-border: #a9a9a4; /* FYP/Border */
+  --color-symbol-1: #c53d2f; /* FYP/Symbol_1 */
+  --color-symbol-2: #ffbc00; /* FYP/Symbol_2 */
+  --color-selected: #d2cec7; /* FYP/Selected */
+
+  /* Raw colors used in the Figma Login Page (69:3) that are not FYP styles.
+     Kept here so the screen matches the design exactly; asked the designer
+     whether they should become FYP styles. */
+  --color-login-button: #d85a32;
+  --color-login-ink: #000000; /* input fill and card outline */
+
+  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+/* FYP text styles. Line height "auto" in Figma maps to normal.
+   Space Grotesk is a variable font in Figma: the real weight is the style's
+   "wght" axis value, not its style name (e.g. FYP/Body is named "Bold" but
+   uses wght 400). The weights below are the wght values, matching the
+   Font_Guideline_v2 frame. */
+@utility text-fyp-title {
+  font-family: var(--font-sans);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: normal;
+  text-transform: uppercase;
+}
+@utility text-fyp-header {
+  font-family: var(--font-sans);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: normal;
+  text-transform: uppercase;
+}
+@utility text-fyp-body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: normal;
+}
+@utility text-fyp-secondary {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: normal;
+}
+@utility text-fyp-button {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: normal;
+  letter-spacing: 0.5px;
+  text-transform: capitalize;
+}
+@utility text-fyp-navigation {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: normal;
+  text-transform: capitalize;
+}
+@utility text-fyp-file-name {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: normal;
+}
+@utility text-fyp-metadata {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: normal;
+}
+@utility text-fyp-system-data {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: normal;
+  text-transform: uppercase;
+}
+
+body {
+  @apply bg-background font-sans text-primary;
 }
