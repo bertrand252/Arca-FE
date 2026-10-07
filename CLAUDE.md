@@ -2,97 +2,109 @@
 
 # Arca Frontend (arca-fe)
 
-Repo ini berisi frontend Arca dan menjadi workspace desain Figma-nya.
-docs/backend-AGENTS.md adalah salinan dokumen tim backend. Pakai HANYA sebagai
-konteks produk: fitur, istilah, data, dan aturan yang harus tercermin di UI.
-Bagian tentang server, SSH, Linux permission, disk, dan repo arca-be TIDAK berlaku
-di sini.
+This repo holds the Arca frontend and serves as its Figma design workspace.
+docs/backend-AGENTS.md is a copy of the backend team's document. Use it ONLY as
+product context: features, terminology, data, and rules that must be reflected in
+the UI. The sections about the server, SSH, Linux permissions, disks, and the
+arca-be repo do NOT apply here.
 
-## Batas kerja
+## Language
 
-- Repo ini khusus frontend. Jangan menyentuh server Arca, SSH, Tailscale,
-  atau repo arca-be.
-- Jangan membuat atau mengubah kode backend.
-- Jangan menyimpan secret, token, atau kredensial di repo.
+- Chat with the user in Indonesian.
+- Everything in the repo is in English: code, comments, UI text, docs, commit
+  messages, PR descriptions.
+
+## Scope
+
+- This repo is frontend only. Do not touch the Arca server, SSH, Tailscale,
+  or the arca-be repo.
+- Do not create or change backend code.
+- Do not store secrets, tokens, or credentials in the repo.
 
 ## Git
 
-- Dua branch utama: develop (kerja harian) dan main (versi stabil).
-- Jangan commit langsung ke main. Main hanya di-update lewat Pull Request
-  dari develop, setelah satu screen atau fitur selesai dan berjalan.
-- Semua pekerjaan di-commit ke develop. Sebelum mengubah kode, cek bahwa
-  branch aktif adalah develop dan cek git status.
-- Commit kecil dengan pesan jelas, format: feat(nama-screen): deskripsi.
-- Untuk eksperimen besar yang belum pasti dipakai, sarankan branch sementara
-  dari develop.
-- Jangan pernah menjalankan git reset --hard, git clean -fd, atau git push --force
-  tanpa persetujuan eksplisit.
+- Two main branches: develop (daily work) and main (stable version).
+- Never commit directly to main. main is only updated through a Pull Request
+  from develop, once a screen or feature is finished and working.
+- All work is committed to develop. Before changing code, check that the active
+  branch is develop and check git status.
+- Small commits with clear messages, format: feat(screen-name): description.
+- For large experiments that may not be kept, suggest a temporary branch off
+  develop.
+- Never run git reset --hard, git clean -fd, or git push --force without
+  explicit approval.
 
 ## Stack
 
-Belum diputuskan. Jangan scaffold framework apa pun sebelum stack ditetapkan
-di bagian ini.
+React + TypeScript + Tailwind CSS, built with Vite (team decision, Team Task
+Assignment in Notion). Backend: Django + MySQL.
+
+- Design tokens (colors and fonts from the FYP styles) live in one place: the
+  @theme block in src/index.css. Components use token classes (bg-primary, etc.),
+  never raw hex values.
+- Do not add new dependencies without a clear reason.
 
 ## API
 
-Kontrak API dari tim backend belum ada. Kalau nanti tersedia, simpan di docs/api.md.
-Sampai saat itu, pakai data dummy dan simpan di satu tempat (misalnya src/mocks/),
-supaya mudah diganti dengan API asli.
+There is no API contract from the backend team yet. When one exists, store it in
+docs/api.md. Until then, use dummy data kept in one place (src/mocks/) so it is
+easy to swap for the real API.
 
-## Desain Figma~
+## Figma design
 
-- File: "Arca NAS" — [PASTE LINK FIGMA DI SINI]
-- Desainer utama: [NAMA TEMAN]. Screen tambahan dibuat di page WIP masing-masing,
-  misalnya "Bertrand – WIP".
-- Koneksi ke Figma lewat Figma Console MCP (southleft/figma-console-mcp), karena
-  plan Figma gratis hanya dapat 6 tool call per bulan di Figma MCP resmi.
-  Plugin bridge harus berjalan di Figma desktop pada file yang sedang terbuka.
-- Isi file saat ini: References, Font Guideline, Login Page, Website (frame utama),
-  dan Website (Cancelled). Abaikan "Website (Cancelled)".
-- Banyak elemen masih berupa Group, belum jadi komponen.
+- File: "Arca NAS" — [PASTE FIGMA LINK HERE]
+- Lead designer: [TEAMMATE NAME]. Additional screens are made on each person's
+  own WIP page, e.g. "Bertrand - WIP".
+- Figma is accessed through Figma Console MCP (southleft/figma-console-mcp),
+  because the free Figma plan only gets 6 tool calls per month on the official
+  Figma MCP. The Desktop Bridge plugin must be running in Figma Desktop on the
+  open file.
+- Current file contents: References, Font Guideline, Login Page, Website (main
+  frame), and Website (Cancelled). Ignore "Website (Cancelled)".
+- Many elements are still Groups, not components yet.
 
-### Aturan desain (wajib)
+### Design rules (mandatory)
 
-1. Hanya buat/ubah elemen di page WIP milik user yang sedang bekerja.
-   Jangan sentuh page lain.
-2. Ikuti gaya frame "Website": layout, spacing, tipografi, warna.
-3. Setiap blok konten pakai komponen Card. Kalau belum ada, tanyakan dulu.
-   Jangan membuatnya sendiri.
-4. Pakai text styles dan color styles "FYP". Jangan bikin style baru.
-   Warna yang terlihat: #FFBC00, #C53D2F, #A9A9A4, #666666, #111111, #E5E1D8.
-   Verifikasi dari styles FYP, jangan asumsikan.
-5. Pakai auto layout.
-6. Sebelum menggambar, jelaskan rencana layout dan tunggu persetujuan.
-7. Kerjakan satu screen sampai selesai sebelum pindah.
+1. Only create/change elements on the WIP page of the user who is working.
+   Do not touch other pages.
+2. Follow the style of the "Website" frame: layout, spacing, typography, colors.
+3. Every content block uses the Card component. If it does not exist, ask first.
+   Do not create it yourself.
+4. Use the "FYP" text styles and color styles. Do not create new styles.
+   Visible colors: #FFBC00, #C53D2F, #A9A9A4, #666666, #111111, #E5E1D8.
+   Verify them against the FYP styles; do not assume.
+5. Use auto layout.
+6. Before drawing, explain the layout plan and wait for approval.
+7. Finish one screen before moving to the next.
 
-Saat mengimplementasikan ke kode, ambil warna dan font dari styles FYP dan jadikan
-design token di satu tempat. Jangan hard-code hex di banyak file.
+When implementing in code, take colors and fonts from the FYP styles and turn them
+into design tokens in one place. Do not hard-code hex values across files.
 
-## Screen yang dibutuhkan
+## Required screens
 
-1. Login (akun aplikasi, bukan akun Linux)
-2. Dashboard: protection %, compression ratio, storage savings, kapasitas
-   primary vs redundant storage
-3. File browser: upload, download, rename, delete, folder
-4. Detail file: protected/unprotected, status kompresi, rasio kompresi,
-   status verifikasi checksum
-5. Daftar unprotected data (wajib, lihat backend-AGENTS.md bagian 16)
-6. Recovery: restore per file dari redundant storage
-7. Admin: kelola user dan quota
+1. Login (application account, not a Linux account)
+2. Dashboard: protection %, compression ratio, storage savings, primary vs
+   redundant storage capacity
+3. File browser: upload, download, rename, delete, folders
+4. File detail: protected/unprotected, compression status, compression ratio,
+   checksum verification status
+5. Unprotected data list (mandatory, see backend-AGENTS.md section 16)
+6. Recovery: per-file restore from redundant storage
+7. Admin: manage users and quotas
 
-Cek frame "Website" sebelum mengusulkan screen baru, supaya tidak dobel.
-Ide screen yang belum digambar ada di docs/design-ideas.md.
+Check the "Website" frame before proposing a new screen, to avoid duplicates.
+Screen ideas that are not drawn yet live in docs/design-ideas.md.
 
-## Aturan label UI
+## UI label rules
 
-- Pakai: Protected, Unprotected, Redundant copy, Storage savings, Compression ratio.
-- Jangan pernah tulis "RAID" atau "Mirror" di UI.
-- Protection % dihitung dari ukuran file asli, bukan ukuran hasil kompresi.
-  Tampilkan keduanya terpisah.
-- Jangan tampilkan file sebagai Protected kalau belum terverifikasi.
+- Use: Protected, Unprotected, Redundant copy, Storage savings, Compression ratio.
+- Never write "RAID" or "Mirror" in the UI.
+- Protection % is calculated from original file size, not compressed size.
+  Show both separately.
+- Never show a file as Protected unless it has been verified.
 
-## Pertanyaan terbuka
+## Open questions
 
-Apakah menghapus file juga menghapus redundant copy-nya? Ini menentukan apakah
-screen Recovery menampilkan "file terhapus" atau "file rusak/hilang di primary".
-Jangan asumsikan. Tanyakan dulu sebelum mendesain atau membuat screen Recovery.
+Does deleting a file also delete its redundant copy? This decides whether the
+Recovery screen shows "deleted files" or "files damaged/missing on primary".
+Do not assume. Ask before designing or building the Recovery screen.

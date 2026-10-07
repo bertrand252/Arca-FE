@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+/* Design tokens: the only place colors and fonts are defined.
+   Fill from the FYP text/color styles in Figma (verified, not guessed). */
+@theme {
+}
