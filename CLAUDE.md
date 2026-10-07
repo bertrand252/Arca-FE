@@ -17,9 +17,14 @@ di sini.
 
 ## Git
 
-- Jangan commit langsung ke main.
-- Pakai feature branch: feature/login, feature/dashboard, feature/file-browser, dst.
-- Sebelum mengubah kode: cek branch aktif dan git status.
+- Dua branch utama: develop (kerja harian) dan main (versi stabil).
+- Jangan commit langsung ke main. Main hanya di-update lewat Pull Request
+  dari develop, setelah satu screen atau fitur selesai dan berjalan.
+- Semua pekerjaan di-commit ke develop. Sebelum mengubah kode, cek bahwa
+  branch aktif adalah develop dan cek git status.
+- Commit kecil dengan pesan jelas, format: feat(nama-screen): deskripsi.
+- Untuk eksperimen besar yang belum pasti dipakai, sarankan branch sementara
+  dari develop.
 - Jangan pernah menjalankan git reset --hard, git clean -fd, atau git push --force
   tanpa persetujuan eksplisit.
 
@@ -34,7 +39,7 @@ Kontrak API dari tim backend belum ada. Kalau nanti tersedia, simpan di docs/api
 Sampai saat itu, pakai data dummy dan simpan di satu tempat (misalnya src/mocks/),
 supaya mudah diganti dengan API asli.
 
-## Desain Figma
+## Desain Figma~
 
 - File: "Arca NAS" — [PASTE LINK FIGMA DI SINI]
 - Desainer utama: [NAMA TEMAN]. Screen tambahan dibuat di page WIP masing-masing,
