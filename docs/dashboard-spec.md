@@ -1,7 +1,7 @@
 # Dashboard spec
 
-Source of truth: Figma file "Arca NAS", page **"Bertrand - WIP"**. Read on
-2026-10-07.
+Source of truth: Figma file "Arca NAS", page **"Bertrand - WIP"**. Last
+updated 2026-10-08.
 
 | Frame | Node | What it shows |
 |---|---|---|
@@ -41,15 +41,18 @@ The frame is 1440 × 1024 with a fill of FYP/Background.
 - **Colors:** FYP/Background fill and a 1px FYP/Primary line on the right.
 - **Logo:** 149.9 × 40.7 at 31,30, color #111111.
 - **Tagline:** "PRIVATE DIGITAL ARCHIVE" at 30,71, **raw** IBM Plex Mono
-  Regular 12px uppercase, color #000000.
-- **Separators:** 220px lines in FYP/Border between nav groups.
-- **Nav items:**
+  Regular 12px uppercase, color #000000, exactly as in Seann's Main Page
+  (no FYP style; asked Seann whether it should use a guideline style).
+- **Separator:** one 220px FYP/Border line between the logo block and the nav
+  (y 119). There is no other separator.
+- **Nav items:** only three (team decision, 2026-10-07). Recent and Favorites
+  move into the Files screen, Storage is already on the Dashboard, and Users,
+  Settings, and Shared are removed.
   - Icon at x≈31, about 17px, color #111111.
   - Number at x 77 in System_Data, FYP/Secondary.
   - Label at x 127 in System_Data, **raw** #000000.
-  - Item tops: 01 HOME y149, 02 FILES y199, 03 RECENT y249, 04 FAVORITES y299,
-    05 VERSIONS y380, 07 STORAGE y461, 08 USERS y511, 09 SETTINGS y561.
-  - "06 SHARED" exists but is hidden.
+  - One group, no separator line between items (team decision, 2026-10-08).
+    Item tops: 01 HOME y149, 02 FILES y199, 03 VERSIONS y249 (50px apart).
 - **Active item** (new; Seann's Main Page has no active state):
   - Absolute frame 259 × 44 at x 0, vertically centered on the item.
   - Fill FYP/Selected, with a 6 × 44 FYP/Primary bar on its left edge.
@@ -74,12 +77,12 @@ The frame is 1440 × 1024 with a fill of FYP/Background.
 
 ### Footer (`Frame 8`)
 
-- **Box:** 1440 × 62 at 0,962. Horizontal auto layout with gap 910 and padding
-  18 / 30 / 28 / 30. 1px FYP/Border line at the top.
+- **Box:** 1440 × 62 at 0,962, fixed width. Horizontal auto layout,
+  space-between, padding 18 / 30 / 28 / 30. 1px FYP/Border line at the top.
 - **Left:** "ARCA  /  PRIVATE DIGITAL ARCHIVE", gap 17.
 - **Right:** status dot, "SYSTEM ONLINE  |  UPTIME 67D 06H 07M", gap 13.
-- **Footer text:** **raw** Space Grotesk 12px, weight 400 (style named "Bold",
-  wght 400), FYP/Secondary.
+- **Footer text:** **raw** Space Grotesk 12px, weight 400, color
+  FYP/Secondary, exactly as in Seann's Main Page (no FYP style; asked Seann).
 - **Status dot:** 7 × 7, **raw** #4E9B66.
 
 ## Content area (`Main`)
@@ -182,7 +185,8 @@ Secondary in FYP/Secondary; values are Secondary in FYP/Primary.
   "Seann" in Body, FYP/Primary, then "Administrator" in Secondary,
   FYP/Secondary.
 - **Log out row:** padding 15, gap 10. A 15px log-out line icon (FYP/Primary,
-  stroke 1.25), then "Log out" in Secondary, FYP/Primary.
+  stroke 1.25), then "Log out" in Secondary, FYP/Primary. The icon is exported
+  from the "Log out icon" node in frame 102:1502 as `<Icon name="logout" />`.
 
 ## Rules behind the UI
 
@@ -199,11 +203,9 @@ Secondary in FYP/Secondary; values are Secondary in FYP/Primary.
 - **Raw colors in the shell** (from Seann's Main Page, not FYP styles):
   - nav labels and tagline #000000
   - status dot #4E9B66
-- **Raw fonts in the shell:**
-  - footer: Space Grotesk 12px, weight 400
-  - tagline: IBM Plex Mono Regular 12px
 - **Footer uptime:** "67D 06H 07M" does not match the System card ("12 days").
 - **Red vs. red + yellow status colors:** not decided yet (see
   docs/design-ideas.md).
-- **Icons:** sidebar and top-bar icons are vectors in Figma and still need
-  exporting as SVG for the code.
+- **Icons:** sidebar and top-bar icons are exported from Seann's Main Page into
+  `src/components/icons.tsx`. Use `<Icon name="home" />`; the names are home,
+  files, versions, search, bell, and caret.

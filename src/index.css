@@ -17,6 +17,10 @@
   --color-login-button: #d85a32;
   --color-login-ink: #000000; /* input fill and card outline */
 
+  /* Raw colors in the app shell, copied from Seann's Main Page (54:133). */
+  --color-shell-ink: #000000; /* sidebar tagline and nav labels */
+  --color-status-online: #4e9b66; /* footer status dot */
+
   --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }

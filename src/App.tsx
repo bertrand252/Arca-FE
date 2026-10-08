@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { User } from './mocks/auth'
+import { Dashboard } from './pages/Dashboard'
 import { Login } from './pages/Login'
 
 function App() {
@@ -7,13 +8,8 @@ function App() {
 
   if (!user) return <Login onLogin={setUser} />
 
-  // ponytail: placeholder until the Dashboard screen is built; add routing then.
-  return (
-    <main className="p-8">
-      <h1 className="text-fyp-title">Dashboard</h1>
-      <p className="text-fyp-body">Signed in as {user.username}</p>
-    </main>
-  )
+  // ponytail: Dashboard is the only signed-in screen; add routing when Files or Versions is built.
+  return <Dashboard user={user} onLogout={() => setUser(null)} />
 }
 
 export default App
