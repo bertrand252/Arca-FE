@@ -18,7 +18,7 @@ export type DashboardData = {
   lastIntegrityCheck: string
   integrityErrors: number
   system: { cpu: string; ram: string; uptime: string }
-  footerUptime: string // differs from system.uptime in Figma; open item in the spec
+  statusUptime: string // sidebar status; differs from system.uptime in Figma; open item in the spec
   unprotectedFiles: UnprotectedFile[]
 }
 
@@ -28,7 +28,7 @@ const shared = {
   lastIntegrityCheck: '2 hours ago',
   integrityErrors: 0,
   system: { cpu: '14%', ram: '3.8 / 32 GB', uptime: '12 days' },
-  footerUptime: '67D 06H 07M',
+  statusUptime: '67D 06H 07M',
 }
 
 // State A: everything protected.

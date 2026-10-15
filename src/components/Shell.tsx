@@ -3,9 +3,11 @@ import type { User } from '../mocks/auth'
 import { ArcaLogo } from './ArcaLogo'
 import { Icon, type IconName } from './icons'
 
-// App shell (sidebar, top bar, footer, account menu) shared by Dashboard,
-// Files, and Versions. Copied from Seann's Main Page (54:133); sizes are read
-// from the Dashboard frames on "Bertrand - WIP" (see docs/dashboard-spec.md).
+// App shell (sidebar, top bar, account menu) shared by Dashboard, Files, and
+// Versions. Copied from Seann's Main Page (54:133); sizes are read from the
+// Dashboard frames on "Bertrand - WIP" (see docs/dashboard-spec.md). The footer
+// was removed, its system status moved to the bottom of the sidebar, and the
+// search box was removed (team decisions, 2026-10-08).
 
 export type Screen = 'home' | 'files' | 'versions'
 
@@ -25,18 +27,18 @@ type ShellProps = {
 
 export function Shell({ active, user, uptime, onLogout, children }: ShellProps) {
   return (
-    <div className="grid min-h-screen grid-cols-[260px_1fr] grid-rows-[83px_1fr_62px]">
-      <Sidebar active={active} />
+    <div className="grid min-h-viewport grid-cols-[260px_1fr] grid-rows-[83px_1fr]">
+      <Sidebar active={active} uptime={uptime} />
       <TopBar user={user} onLogout={onLogout} />
       <main className="min-w-0 px-[35px] py-[25px]">{children}</main>
-      <Footer uptime={uptime} />
     </div>
   )
 }
 
-function Sidebar({ active }: { active: Screen }) {
+// Sticky so the system status at its bottom stays on screen while the page scrolls.
+function Sidebar({ active, uptime }: { active: Screen; uptime: string }) {
   return (
-    <aside className="row-span-2 border-r border-primary pt-[30px] pl-[30px]">
+    <aside className="sticky top-0 row-span-2 flex h-viewport flex-col self-start border-r border-primary pt-[30px] pb-[30px] pl-[30px]">
       <ArcaLogo className="ml-px block h-[40.7px] w-[149.9px] text-primary" />
       <p className="font-mono text-[12px] leading-[normal] font-normal text-shell-ink uppercase">
         Private digital archive
@@ -68,23 +70,20 @@ function Sidebar({ active }: { active: Screen }) {
           ))}
         </ul>
       </nav>
+      <div className="mt-auto flex flex-col gap-[5px] font-sans text-[12px] leading-[normal] font-normal text-secondary">
+        <div className="flex items-center gap-[13px]">
+          <span className="size-[7px] rounded-full bg-status-online" />
+          <span>SYSTEM ONLINE</span>
+        </div>
+        <span className="pl-[20px]">UPTIME {uptime}</span>
+      </div>
     </aside>
   )
 }
 
 function TopBar({ user, onLogout }: { user: User; onLogout: () => void }) {
   return (
-    <header className="flex items-center justify-between border-b border-border px-[33px]">
-      <label className="flex h-[36px] w-[641.2px] items-center gap-[15px] rounded-[2px] border border-border pl-[10px]">
-        <Icon name="search" className="size-[17.2px] shrink-0 text-primary" />
-        {/* ponytail: search is visual only until the Files screen and API exist. */}
-        <input
-          type="search"
-          aria-label="Search"
-          placeholder="Search files, folders, or keywords..."
-          className="min-w-0 flex-1 bg-transparent text-fyp-body text-primary outline-none placeholder:text-secondary"
-        />
-      </label>
+    <header className="flex items-center justify-end border-b border-border px-[33px]">
       <div className="relative flex items-center gap-[25px] text-primary">
         <Icon name="bell" />
         <AccountMenu user={user} onLogout={onLogout} />
@@ -133,23 +132,5 @@ function AccountMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
         </>
       )}
     </>
-  )
-}
-
-function Footer({ uptime }: { uptime: string }) {
-  return (
-    <footer className="col-span-2 flex items-center justify-between border-t border-border px-[30px] pt-[18px] pb-[28px] font-sans text-[12px] leading-[normal] font-normal text-secondary">
-      <div className="flex gap-[17px]">
-        <span>ARCA</span>
-        <span>/</span>
-        <span>PRIVATE DIGITAL ARCHIVE</span>
-      </div>
-      <div className="flex items-center gap-[13px]">
-        <span className="size-[7px] rounded-full bg-status-online" />
-        <span>SYSTEM ONLINE</span>
-        <span>|</span>
-        <span>UPTIME {uptime}</span>
-      </div>
-    </footer>
   )
 }

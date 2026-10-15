@@ -9,9 +9,14 @@ updated 2026-10-08.
 | Dashboard – State B | 99:269 | Backup storage full, 170 GB unprotected |
 | Dashboard – Account menu open | 102:1502 | State A with the user dropdown open |
 
-- Status: drawn on the WIP page. The shell (sidebar, top bar, footer) is copied
-  from Seann's Main Page (54:133); the content area is new and still waits for
+- Status: drawn on the WIP page. The shell (sidebar, top bar) is copied from
+  Seann's Main Page (54:133); the content area is new and still waits for
   Seann's review.
+- Team decision (Bertrand and Wir, 2026-10-08): the Dashboard has no search box
+  and no footer. The footer's system status moved to the bottom of the sidebar
+  (trial, may be reverted), and "ARCA / PRIVATE DIGITAL ARCHIVE" was dropped
+  because the sidebar already shows it. Whether Files keeps a search box is up
+  to Seann.
 - Node IDs change when frames are moved or recreated. If an ID is missing, find
   the frame by name.
 
@@ -36,7 +41,7 @@ The frame is 1440 × 1024 with a fill of FYP/Background.
 
 ### Sidebar (`Frame 1`)
 
-- **Box:** 260 × 962 at 0,0. Vertical auto layout with gap 30 and padding
+- **Box:** 260 × 1024 at 0,0 (full frame height). Vertical auto layout with gap 30 and padding
   30 (top), 0 (right), 330 (bottom), 30 (left).
 - **Colors:** FYP/Background fill and a 1px FYP/Primary line on the right.
 - **Logo:** 149.9 × 40.7 at 31,30, color #111111.
@@ -57,37 +62,30 @@ The frame is 1440 × 1024 with a fill of FYP/Background.
   - Absolute frame 259 × 44 at x 0, vertically centered on the item.
   - Fill FYP/Selected, with a 6 × 44 FYP/Primary bar on its left edge.
   - Dashboard → 01 HOME is active.
-- The bottom-left of the sidebar stays empty (team decision).
+- **Status** (bottom-left; replaces the earlier "stays empty" decision):
+  - Absolute frame at x 30, 30 from the bottom of the sidebar (y 959, 141 × 35).
+  - Vertical, gap 5. Line 1: status dot and "SYSTEM ONLINE", gap 13. Line 2:
+    "UPTIME 67D 06H 07M", padding-left 20 so it lines up with "SYSTEM ONLINE".
+  - Text **raw** Space Grotesk 12px, weight 400, color FYP/Secondary, exactly
+    as the footer in Seann's Main Page (no FYP style; asked Seann).
+  - Status dot 7 × 7, **raw** #4E9B66.
+  - In code the sidebar is sticky and as tall as the window, so the status
+    stays visible while the page scrolls.
 
 ### Top bar (`Frame 5`)
 
-- **Box:** 1180 × 83 at 260,0. Horizontal auto layout with gap 360 and padding
+- **Box:** 1180 × 83 at 260,0. Horizontal auto layout, aligned right, padding
   23 / 33 / 23 / 33. FYP/Background fill, 1px FYP/Border line at the bottom.
-- **Search box:**
-  - 641.2 × 36, padding 7 / 330 / 7 / 10, gap 15.
-  - 1px FYP/Border outline, radius 2.
-  - Search icon 17.2px.
-  - Placeholder "Search files, folders, or keywords..." in Body, FYP/Secondary.
-- **User area:**
+- **User area (right, the only item):**
   - Gap 25.
   - Bell icon (15 × 19.2).
   - "Seann" in Body, FYP/Primary.
   - Caret 8.8 × 4.4 in FYP/Primary.
   - Clicking it opens the account menu.
 
-### Footer (`Frame 8`)
-
-- **Box:** 1440 × 62 at 0,962, fixed width. Horizontal auto layout,
-  space-between, padding 18 / 30 / 28 / 30. 1px FYP/Border line at the top.
-- **Left:** "ARCA  /  PRIVATE DIGITAL ARCHIVE", gap 17.
-- **Right:** status dot, "SYSTEM ONLINE  |  UPTIME 67D 06H 07M", gap 13.
-- **Footer text:** **raw** Space Grotesk 12px, weight 400, color
-  FYP/Secondary, exactly as in Seann's Main Page (no FYP style; asked Seann).
-- **Status dot:** 7 × 7, **raw** #4E9B66.
-
 ## Content area (`Main`)
 
-`Main` is 1180 × 880 at 260,83, with fill FYP/Background. It uses vertical auto
+`Main` is 1180 × 942 at 260,83, with fill FYP/Background. It uses vertical auto
 layout with padding 25 / 35 / 25 / 35. The content column inside is 1110 wide.
 
 Blocks are stacked with gap 0. Every block has:
@@ -168,6 +166,9 @@ Secondary in FYP/Secondary; values are Secondary in FYP/Primary.
   - Column widths: NAME fills the rest, TYPE 50, SIZE 65, REASON 250.
   - Row text: name in Body, FYP/Primary; other cells in Secondary,
     FYP/Secondary.
+  - Shows only the 3 largest unprotected files, so the Dashboard height stays
+    fixed however many files are unprotected (2026-10-08). The full list,
+    including "Verification pending" files, is behind "View all in Files →".
 
 | Name | Type | Size | Reason |
 |---|---|---|---|
@@ -203,7 +204,7 @@ Secondary in FYP/Secondary; values are Secondary in FYP/Primary.
 - **Raw colors in the shell** (from Seann's Main Page, not FYP styles):
   - nav labels and tagline #000000
   - status dot #4E9B66
-- **Footer uptime:** "67D 06H 07M" does not match the System card ("12 days").
+- **Sidebar uptime:** "67D 06H 07M" does not match the System card ("12 days").
 - **Red vs. red + yellow status colors:** not decided yet (see
   docs/design-ideas.md).
 - **Icons:** sidebar and top-bar icons are exported from Seann's Main Page into

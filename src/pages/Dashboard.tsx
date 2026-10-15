@@ -41,9 +41,11 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     ? `${(data.protectedOriginalGb / data.physicalBackupGb).toFixed(2)}×`
     : '—'
   const backupFull = data.physicalBackupGb >= data.backupCapacityGb
+  // The Dashboard previews only the largest unprotected files; the full list is in Files.
+  const largestUnprotected = [...data.unprotectedFiles].sort((a, b) => b.sizeGb - a.sizeGb).slice(0, 3)
 
   return (
-    <Shell active="home" user={user} uptime={data.footerUptime} onLogout={onLogout}>
+    <Shell active="home" user={user} uptime={data.statusUptime} onLogout={onLogout}>
       <section className="flex flex-col border-b border-border pb-[15px]">
         <span className="text-fyp-body text-primary">01</span>
         <h1 className="text-fyp-title text-primary">Dashboard</h1>
@@ -128,7 +130,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         ) : (
           <div role="table" aria-label="Unprotected files">
             <TableRow header cells={['Name', 'Type', 'Size', 'Reason']} />
-            {data.unprotectedFiles.map((file) => (
+            {largestUnprotected.map((file) => (
               <TableRow key={file.name} cells={[file.name, file.type, formatSize(file.sizeGb), file.reason]} />
             ))}
           </div>

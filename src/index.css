@@ -11,11 +11,8 @@
   --color-symbol-2: #ffbc00; /* FYP/Symbol_2 */
   --color-selected: #d2cec7; /* FYP/Selected */
 
-  /* Raw colors used in the Figma Login Page (69:3) that are not FYP styles.
-     Kept here so the screen matches the design exactly; asked the designer
-     whether they should become FYP styles. */
-  --color-login-button: #d85a32;
-  --color-login-ink: #000000; /* input fill and card outline */
+  /* Raw color in the Figma Login Page (227:188) that is not an FYP style. */
+  --color-login-ink: #000000; /* USERNAME/PASSWORD labels and logo tagline */
 
   /* Raw colors in the app shell, copied from Seann's Main Page (54:133). */
   --color-shell-ink: #000000; /* sidebar tagline and nav labels */
@@ -89,6 +86,36 @@
   font-weight: 500;
   line-height: normal;
   text-transform: uppercase;
+}
+
+/* Trial (team, 2026-10-08): the screens are designed at 1440 × 1024. On short
+   viewports (e.g. a 1080p laptop at 125% Windows scaling, about 730px tall)
+   the whole UI is scaled down so it does not feel oversized. Media queries
+   ignore CSS zoom, so they always see the real viewport.
+   ponytail: two fixed steps; add more steps or per-breakpoint designs if needed. */
+:root {
+  --ui-zoom: 1;
+}
+@media (max-height: 900px) {
+  :root {
+    --ui-zoom: 0.9;
+  }
+}
+@media (max-height: 780px) {
+  :root {
+    --ui-zoom: 0.8;
+  }
+}
+html {
+  zoom: var(--ui-zoom);
+}
+
+/* Viewport height inside the zoomed page (100vh is zoomed too). */
+@utility h-viewport {
+  height: calc(100vh / var(--ui-zoom));
+}
+@utility min-h-viewport {
+  min-height: calc(100vh / var(--ui-zoom));
 }
 
 body {
