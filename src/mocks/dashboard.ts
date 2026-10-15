@@ -18,7 +18,7 @@ export type DashboardData = {
   lastIntegrityCheck: string
   integrityErrors: number
   system: { cpu: string; ram: string; uptime: string }
-  statusUptime: string // sidebar status; differs from system.uptime in Figma; open item in the spec
+  statusUptime: string // footer status; differs from system.uptime in Figma; open item in the spec
   unprotectedFiles: UnprotectedFile[]
 }
 

@@ -15,14 +15,21 @@
   --color-login-ink: #000000; /* USERNAME/PASSWORD labels and logo tagline */
 
   /* Raw colors in the app shell, copied from Seann's Main Page (54:133). */
-  --color-shell-ink: #000000; /* sidebar tagline and nav labels */
-  --color-status-online: #4e9b66; /* footer status dot */
+  --color-shell-ink: #000000; /* sidebar nav labels */
+  --color-status-online: #4e9b66; /* footer status dot, Protected dot in Files */
+
+  /* Raw colors of the Files Back / Forward / Refresh buttons (199:132). */
+  --color-nav-line: #bdb9b1; /* button square */
+  --color-nav-ink: #242424; /* arrow stroke */
 
   --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
 
-/* FYP text styles. Line height "auto" in Figma maps to normal.
+/* FYP text styles. Line height is "auto" in Figma. Where a pixel value is set,
+   it is the height Figma gives that text (Chrome's "normal" rounds differently,
+   e.g. 21 instead of 20 for Body, which made the Dashboard drift); the others
+   stay "normal" until they are checked against a frame.
    Space Grotesk is a variable font in Figma: the real weight is the style's
    "wght" axis value, not its style name (e.g. FYP/Body is named "Bold" but
    uses wght 400). The weights below are the wght values, matching the
@@ -31,33 +38,33 @@
   font-family: var(--font-sans);
   font-size: 32px;
   font-weight: 700;
-  line-height: normal;
+  line-height: 41px;
   text-transform: uppercase;
 }
 @utility text-fyp-header {
   font-family: var(--font-sans);
   font-size: 24px;
   font-weight: 600;
-  line-height: normal;
+  line-height: 31px;
   text-transform: uppercase;
 }
 @utility text-fyp-body {
   font-family: var(--font-sans);
   font-size: 16px;
   font-weight: 400;
-  line-height: normal;
+  line-height: 20px;
 }
 @utility text-fyp-secondary {
   font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 400;
-  line-height: normal;
+  line-height: 18px;
 }
 @utility text-fyp-button {
   font-family: var(--font-sans);
   font-size: 15px;
   font-weight: 600;
-  line-height: normal;
+  line-height: 19px;
   letter-spacing: 0.5px;
   text-transform: capitalize;
 }
@@ -72,39 +79,29 @@
   font-family: var(--font-sans);
   font-size: 16px;
   font-weight: 500;
-  line-height: normal;
+  line-height: 20px;
 }
 @utility text-fyp-metadata {
   font-family: var(--font-mono);
   font-size: 14px;
   font-weight: 500;
-  line-height: normal;
+  line-height: 18px;
 }
 @utility text-fyp-system-data {
   font-family: var(--font-mono);
   font-size: 16px;
   font-weight: 500;
-  line-height: normal;
+  line-height: 21px;
   text-transform: uppercase;
 }
 
-/* Trial (team, 2026-10-08): the screens are designed at 1440 × 1024. On short
-   viewports (e.g. a 1080p laptop at 125% Windows scaling, about 730px tall)
-   the whole UI is scaled down so it does not feel oversized. Media queries
-   ignore CSS zoom, so they always see the real viewport.
-   ponytail: two fixed steps; add more steps or per-breakpoint designs if needed. */
+/* The screens are designed at 1440 × 1024 and fill the window without page
+   scrolling (Bertrand, 2026-10-15). On windows shorter than 1024 the whole UI
+   is zoomed by window height / 1024; src/main.tsx sets --ui-zoom on load and
+   resize. This replaces the 0.9 / 0.8 steps of the 2026-10-08 trial, which
+   still left the Dashboard taller than the window once the footer came back. */
 :root {
   --ui-zoom: 1;
-}
-@media (max-height: 900px) {
-  :root {
-    --ui-zoom: 0.9;
-  }
-}
-@media (max-height: 780px) {
-  :root {
-    --ui-zoom: 0.8;
-  }
 }
 html {
   zoom: var(--ui-zoom);
@@ -120,4 +117,28 @@ html {
 
 body {
   @apply bg-background font-sans text-primary;
+}
+
+/* Files list scrollbar (99:1093): 13 wide, 8 wide FYP/Secondary thumb, radius 4. */
+@utility scrollbar-fyp {
+  &::-webkit-scrollbar {
+    width: 13px;
+  }
+  &::-webkit-scrollbar-thumb {
+    border: 2.5px solid transparent;
+    border-radius: 6.5px;
+    background: var(--color-secondary) padding-box;
+  }
+}
+
+/* Upload tray list scrollbar (287:775): 6 gap, 8 wide FYP/Secondary thumb, radius 4. */
+@utility scrollbar-tray {
+  &::-webkit-scrollbar {
+    width: 14px;
+  }
+  &::-webkit-scrollbar-thumb {
+    border-left: 6px solid transparent;
+    border-radius: 4px;
+    background: var(--color-secondary) padding-box;
+  }
 }

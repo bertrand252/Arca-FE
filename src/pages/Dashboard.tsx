@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { Shell } from '../components/Shell'
+import { useState, type MouseEvent, type ReactNode } from 'react'
+import { Shell, type Screen } from '../components/Shell'
 import type { User } from '../mocks/auth'
 import { dashboard as data } from '../mocks/dashboard'
 
@@ -28,8 +28,19 @@ function greeting(hour: number) {
   return 'Good evening'
 }
 
-export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
+type DashboardProps = {
+  user: User
+  onLogout: () => void
+  onNavigate: (screen: Screen) => void
+  onOpenUnprotected: () => void // Files filtered to Unprotected
+}
+
+export function Dashboard({ user, onLogout, onNavigate, onOpenUnprotected }: DashboardProps) {
   const [hour] = useState(() => new Date().getHours())
+  function openUnprotected(e: MouseEvent) {
+    e.preventDefault()
+    onOpenUnprotected()
+  }
   // Protection counts original bytes with a verified backup copy, never compressed size.
   const protection = data.totalOriginalGb
     ? (data.protectedOriginalGb / data.totalOriginalGb) * 100
@@ -45,7 +56,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   const largestUnprotected = [...data.unprotectedFiles].sort((a, b) => b.sizeGb - a.sizeGb).slice(0, 3)
 
   return (
-    <Shell active="home" user={user} uptime={data.statusUptime} onLogout={onLogout}>
+    <Shell active="home" user={user} uptime={data.statusUptime} onLogout={onLogout} onNavigate={onNavigate} fit>
       <section className="flex flex-col border-b border-border pb-[15px]">
         <span className="text-fyp-body text-primary">01</span>
         <h1 className="text-fyp-title text-primary">Dashboard</h1>
@@ -64,8 +75,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
             <span className="text-fyp-body text-primary">
               {formatSize(unprotectedGb)} Unprotected — no verified backup copy
             </span>
-            {/* ponytail: href="#" until Files (Seann's screen) exists; target is Files filtered to Unprotected. */}
-            <a href="#" className={link}>
+            <a href="#" className={link} onClick={openUnprotected}>
               View unprotected data →
             </a>
           </div>
@@ -120,7 +130,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <div className="flex items-center justify-between gap-[10px]">
           <h2 className={label}>Unprotected files</h2>
           {data.unprotectedFiles.length > 0 && (
-            <a href="#" className={link}>
+            <a href="#" className={link} onClick={openUnprotected}>
               View all in Files →
             </a>
           )}

@@ -46,7 +46,7 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
         >
           <div className="flex flex-col gap-[7px]">
             <div className="flex flex-col gap-[5px]">
-              <label htmlFor="username" className="text-fyp-body leading-[20px] text-login-ink">
+              <label htmlFor="username" className="text-fyp-body text-login-ink">
                 USERNAME
               </label>
               <input
@@ -61,7 +61,7 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
             </div>
 
             <div className="flex flex-col gap-[5px]">
-              <label htmlFor="password" className="text-fyp-body leading-[20px] text-login-ink">
+              <label htmlFor="password" className="text-fyp-body text-login-ink">
                 PASSWORD
               </label>
               <div className="relative">

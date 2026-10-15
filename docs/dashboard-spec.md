@@ -1,7 +1,7 @@
 # Dashboard spec
 
 Source of truth: Figma file "Arca NAS", page **"Bertrand - WIP"**. Last
-updated 2026-10-08.
+updated 2026-10-15.
 
 | Frame | Node | What it shows |
 |---|---|---|
@@ -9,14 +9,13 @@ updated 2026-10-08.
 | Dashboard – State B | 99:269 | Backup storage full, 170 GB unprotected |
 | Dashboard – Account menu open | 102:1502 | State A with the user dropdown open |
 
-- Status: drawn on the WIP page. The shell (sidebar, top bar) is copied from
-  Seann's Main Page (54:133); the content area is new and still waits for
-  Seann's review.
-- Team decision (Bertrand and Wir, 2026-10-08): the Dashboard has no search box
-  and no footer. The footer's system status moved to the bottom of the sidebar
-  (trial, may be reverted), and "ARCA / PRIVATE DIGITAL ARCHIVE" was dropped
-  because the sidebar already shows it. Whether Files keeps a search box is up
-  to Seann.
+- Status: drawn on the WIP page. The shell (sidebar, top bar, footer) was
+  copied again from Seann's Main Page on 2026-10-15; the content area is new
+  and still waits for Seann's review.
+- The Dashboard has no search box (team decision, 2026-10-08). The 2026-10-08
+  "no footer" decision is reversed: the footer is back at the bottom of the
+  page with the system status, and the status is no longer in the sidebar
+  (Seann, 2026-10-15). Whether Files keeps a search box is up to Seann.
 - Node IDs change when frames are moved or recreated. If an ID is missing, find
   the frame by name.
 
@@ -33,59 +32,68 @@ style name (see `src/index.css`).
 | Secondary | Space Grotesk | 14 | 400 | as typed |
 | System_Data | IBM Plex Mono | 16 | 500 | UPPER |
 
-Line height is "auto" everywhere, which is `normal` in CSS.
+Line height is "auto" everywhere. Chrome's `normal` rounds some of these to a
+different height than Figma (e.g. Body 21 instead of 20), so `src/index.css`
+sets the Figma heights: Title 41, Body 20, Secondary 18, System_Data 21.
 
 ## Frame and shell
 
 The frame is 1440 × 1024 with a fill of FYP/Background.
 
+Figma strokes in these frames are "included in layout": a 1px line adds 1px
+to the box and pushes the content, exactly like a CSS border. Use plain CSS
+borders; do not subtract them from the padding.
+
 ### Sidebar (`Frame 1`)
 
-- **Box:** 260 × 1024 at 0,0 (full frame height). Vertical auto layout with gap 30 and padding
-  30 (top), 0 (right), 330 (bottom), 30 (left).
+- **Box:** 260 × 962 at 0,0. It ends where the footer starts. Vertical auto
+  layout, gap 30, padding 30 (top), 0 (right), 330 (bottom), 30 (left).
 - **Colors:** FYP/Background fill and a 1px FYP/Primary line on the right.
-- **Logo:** 149.9 × 40.7 at 31,30, color #111111.
-- **Tagline:** "PRIVATE DIGITAL ARCHIVE" at 30,71, **raw** IBM Plex Mono
-  Regular 12px uppercase, color #000000, exactly as in Seann's Main Page
-  (no FYP style; asked Seann whether it should use a guideline style).
-- **Separator:** one 220px FYP/Border line between the logo block and the nav
-  (y 119). There is no other separator.
-- **Nav items:** only three (team decision, 2026-10-07). Recent and Favorites
-  move into the Files screen, Storage is already on the Dashboard, and Users,
-  Settings, and Shared are removed.
-  - Icon at x≈31, about 17px, color #111111.
-  - Number at x 77 in System_Data, FYP/Secondary.
-  - Label at x 127 in System_Data, **raw** #000000.
-  - One group, no separator line between items (team decision, 2026-10-08).
-    Item tops: 01 HOME y149, 02 FILES y199, 03 VERSIONS y249 (50px apart).
-- **Active item** (new; Seann's Main Page has no active state):
-  - Absolute frame 259 × 44 at x 0, vertically centered on the item.
-  - Fill FYP/Selected, with a 6 × 44 FYP/Primary bar on its left edge.
-  - Dashboard → 01 HOME is active.
-- **Status** (bottom-left; replaces the earlier "stays empty" decision):
-  - Absolute frame at x 30, 30 from the bottom of the sidebar (y 959, 141 × 35).
-  - Vertical, gap 5. Line 1: status dot and "SYSTEM ONLINE", gap 13. Line 2:
-    "UPTIME 67D 06H 07M", padding-left 20 so it lines up with "SYSTEM ONLINE".
-  - Text **raw** Space Grotesk 12px, weight 400, color FYP/Secondary, exactly
-    as the footer in Seann's Main Page (no FYP style; asked Seann).
-  - Status dot 7 × 7, **raw** #4E9B66.
-  - In code the sidebar is sticky and as tall as the window, so the status
-    stays visible while the page scrolls.
+- **Not sticky.** In code it is as tall as the content row and scrolls with
+  the page.
+- **Logo block (`Title Card`):** 199 × 57 at 30,30, padding bottom 5, 1px
+  FYP/Border line at the bottom. Inside, with no gap:
+  - Logo 152 × 37, FYP/Primary. It is its own vector (`ArcaSidebarLogo`),
+    not the Login logo scaled: the padlock is 41.35 × 37 and the letters are
+    narrower.
+  - Tagline "PRIVATE DIGITAL ARCHIVE" at 30,67, 152 × 14, **raw** IBM Plex
+    Mono Regular 11px, text case Upper, FYP/Primary (no FYP text style).
+- **Nav (`Contents`):** starts at y 117 (30 + 57 + 30). Items are 21 high
+  and 30 apart: item tops 117, 168, 219. Inside an item: horizontal, gap 30,
+  vertically centered: icon (home 16 × 18, files 17 × 15, versions 17 × 17,
+  #111111 raw), number (20 wide, System_Data, FYP/Secondary), label
+  (System_Data, **raw** #000000). Only three items (team decision,
+  2026-10-07), one group, no separator line between them.
+- **Active item:** absolute frame 259 × 44 at x 0, y = item top − 11 (106 for
+  HOME). Fill FYP/Selected, with a 6 × 44 FYP/Primary bar on its left edge.
+  Dashboard → 01 HOME is active.
 
 ### Top bar (`Frame 5`)
 
 - **Box:** 1180 × 83 at 260,0. Horizontal auto layout, aligned right, padding
   23 / 33 / 23 / 33. FYP/Background fill, 1px FYP/Border line at the bottom.
-- **User area (right, the only item):**
-  - Gap 25.
-  - Bell icon (15 × 19.2).
-  - "Seann" in Body, FYP/Primary.
-  - Caret 8.8 × 4.4 in FYP/Primary.
-  - Clicking it opens the account menu.
+- **User area (right, the only item):** "Seann" in Body, FYP/Primary, then
+  the caret 8.8 × 4.4 (gap 15). The upload icon (and the bell before it) was
+  removed on 2026-10-15.
+  - Clicking the name opens the account menu.
+
+### Footer (`Footer`)
+
+- **Box:** 1440 × 62 at 0,962, full width under the sidebar and the content.
+  Not sticky: it sits after the content, and at the bottom of the window when
+  the page is shorter than the window.
+- Horizontal auto layout, padding 18 / 30 / 28 / 30, vertically centered,
+  left and right groups spread to the edges. FYP/Background fill, 1px
+  FYP/Border line on top.
+- **Left (gap 17):** "ARCA", "/", "PRIVATE DIGITAL ARCHIVE".
+- **Right (gap 13):** status dot 7 × 7 (**raw** #4E9B66), "SYSTEM ONLINE",
+  "|", "UPTIME 67D 06H 07M".
+- **Text:** **raw** Space Grotesk 12px, wght 400, letter spacing 0,
+  FYP/Secondary, 15 high (no FYP text style).
 
 ## Content area (`Main`)
 
-`Main` is 1180 × 942 at 260,83, with fill FYP/Background. It uses vertical auto
+`Main` is 1180 × 880 at 260,83, with fill FYP/Background. It uses vertical auto
 layout with padding 25 / 35 / 25 / 35. The content column inside is 1110 wide.
 
 Blocks are stacked with gap 0. Every block has:
@@ -201,12 +209,12 @@ Secondary in FYP/Secondary; values are Secondary in FYP/Primary.
 
 ## Open items
 
-- **Raw colors in the shell** (from Seann's Main Page, not FYP styles):
-  - nav labels and tagline #000000
-  - status dot #4E9B66
-- **Sidebar uptime:** "67D 06H 07M" does not match the System card ("12 days").
+- **Raw values in the shell** (from Seann's Main Page, not FYP styles): nav
+  labels #000000, status dot #4E9B66, sidebar tagline 11px IBM Plex Mono,
+  footer text 12px Space Grotesk.
+- **Footer uptime:** "67D 06H 07M" does not match the System card ("12 days").
 - **Red vs. red + yellow status colors:** not decided yet (see
   docs/design-ideas.md).
 - **Icons:** sidebar and top-bar icons are exported from Seann's Main Page into
   `src/components/icons.tsx`. Use `<Icon name="home" />`; the names are home,
-  files, versions, search, bell, and caret.
+  files, versions, search, caret, and logout.

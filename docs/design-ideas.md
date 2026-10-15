@@ -17,7 +17,7 @@ Free format: what it contains, element order, references to similar screens.
 | Open | Grid/list view toggle: draw the grid view, or remove the toggle | Files | Seann | Skipped for now; Files is Seann's screen |
 | In Figma WIP | Account dropdown under the user name (top right) with Log out | All (shared topbar) | Bertrand | Approved by the team |
 | Open | Colour styles per file type for the large icon in the details panel | Files | Seann | Only PDF (red, Symbol_1) exists; other types use the plain file icon until then |
-| Open | Choose red-only or red + yellow status dots | Files, Dashboard | Team | Yellow = backup copy exists but not verified yet |
+| Decided | Red + yellow status dots (Bertrand, 2026-10-15) | Files, Dashboard | Team | Yellow = backup copy exists but not verified yet; still Unprotected. Used in the Files code; the Dashboard still shows no dots |
 | Decided | Sidebar bottom-left stays empty | All | — | No user card there |
 | Waiting for answer | Tagline and footer text are raw 12px in Seann's Main Page; the guideline's smallest style is 14px | All (shared shell) | Seann | Kept exactly like Seann's (12px, no style) until he answers |
 | Done | Sidebar: 01 Home, 02 Files, 03 Versions in one group, no separator line | All (WIP frames) | Bertrand | Applied to all five WIP frames on 2026-10-08 |

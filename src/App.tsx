@@ -1,15 +1,50 @@
 import { useState } from 'react'
+import type { Screen } from './components/Shell'
 import type { User } from './mocks/auth'
 import { Dashboard } from './pages/Dashboard'
+import { Files } from './pages/Files'
 import { Login } from './pages/Login'
 
 function App() {
   const [user, setUser] = useState<User | null>(null)
+  const [screen, setScreen] = useState<Screen>('home')
+  const [unprotectedOnly, setUnprotectedOnly] = useState(false)
 
   if (!user) return <Login onLogin={setUser} />
 
-  // ponytail: Dashboard is the only signed-in screen; add routing when Files or Versions is built.
-  return <Dashboard user={user} onLogout={() => setUser(null)} />
+  // ponytail: plain state instead of a router (Bertrand, 2026-10-15); add one if URLs per screen are needed.
+  function navigate(next: Screen) {
+    if (next === 'versions') return // Versions is not built yet.
+    setScreen(next)
+    setUnprotectedOnly(false)
+  }
+  function logout() {
+    setUser(null)
+    setScreen('home')
+  }
+
+  if (screen === 'files')
+    return (
+      <Files
+        key={String(unprotectedOnly)}
+        user={user}
+        unprotectedOnly={unprotectedOnly}
+        onLogout={logout}
+        onNavigate={navigate}
+      />
+    )
+
+  return (
+    <Dashboard
+      user={user}
+      onLogout={logout}
+      onNavigate={navigate}
+      onOpenUnprotected={() => {
+        setScreen('files')
+        setUnprotectedOnly(true)
+      }}
+    />
+  )
 }
 
 export default App

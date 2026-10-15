@@ -1,0 +1,309 @@
+// Mock file tree for the Files screen until the Django API contract exists (see
+// docs/api.md once added). Values come from the "Bertrand - WIP" Files frames;
+// see docs/files-spec.md for where the frames disagree with each other.
+
+// protected: verified backup copy. no-copy: no backup copy (red).
+// pending: backup copy stored but not verified yet (yellow). Only "protected"
+// counts as Protected.
+export type Protection = 'protected' | 'no-copy' | 'pending'
+
+export type Folder = { kind: 'folder'; name: string; path: string[]; modified: string }
+
+export type FileEntry = {
+  kind: 'file'
+  name: string
+  path: string[] // folders from Home down to the file's folder
+  type: string // extension shown in the TYPE column
+  size: string
+  modified: string
+  uploadedBy: string
+  version: string
+  protection: Protection
+  reason: string
+  backupCopy: string
+  compression: string
+  sha256: string
+  verification: string
+}
+
+export type Entry = Folder | FileEntry
+
+const finalProject = ['Projects', 'Final Project']
+
+const initialEntries: Entry[] = [
+  { kind: 'folder', name: 'Projects', path: [], modified: '29 Sep 2026  14:21' },
+  { kind: 'folder', name: 'Final Project', path: ['Projects'], modified: '29 Sep 2026  14:21' },
+  { kind: 'folder', name: 'Research', path: finalProject, modified: '29 Sep 2026  14:21' },
+  { kind: 'folder', name: 'Archive', path: finalProject, modified: '29 Sep 2026  14:21' },
+  {
+    kind: 'file',
+    name: 'dataset_2026.csv',
+    path: finalProject,
+    type: 'CSV',
+    size: '48.2 GB',
+    modified: '29 Sep 2026  14:21',
+    uploadedBy: 'Seann',
+    version: '03',
+    protection: 'no-copy',
+    reason: 'Backup storage full',
+    backupCopy: 'None',
+    compression: '—',
+    sha256: '8f4293e6d4c2...a91c',
+    verification: 'Not verified',
+  },
+  {
+    kind: 'file',
+    name: 'drone_scan.png',
+    path: finalProject,
+    type: 'PNG',
+    size: '1.8 GB',
+    modified: '28 Sep 2026  18:42',
+    uploadedBy: 'Seann',
+    version: '01',
+    protection: 'protected',
+    reason: '—',
+    backupCopy: 'Stored',
+    compression: '—',
+    // Figma shows "–"; a Protected file always has a verified checksum.
+    sha256: '5d0a7c3b91fe...2b47',
+    verification: 'Verified',
+  },
+  {
+    kind: 'file',
+    name: 'server_logs.txt',
+    path: finalProject,
+    type: 'TXT',
+    size: '26.1 GB',
+    modified: '27 Sep 2026  11:20',
+    uploadedBy: 'Seann',
+    version: '01',
+    protection: 'protected',
+    reason: '—',
+    backupCopy: 'Stored',
+    compression: '—',
+    sha256: 'c41e09b2d7aa...6f03',
+    verification: 'Verified',
+  },
+  {
+    kind: 'file',
+    name: 'thesis_draft.pdf',
+    path: finalProject,
+    type: 'PDF',
+    size: '120 MB',
+    modified: '27 Sep 2026  10:12',
+    uploadedBy: 'Seann',
+    version: '04',
+    protection: 'pending',
+    reason: 'Verification pending',
+    backupCopy: 'Stored, compressed',
+    compression: '1.40× (120 MB → 86 MB)',
+    sha256: '3b9c1f07a2e4...d81e',
+    verification: 'Pending',
+  },
+  {
+    kind: 'file',
+    name: 'raw_photos.zip',
+    path: finalProject,
+    type: 'ZIP',
+    size: '37.5 GB',
+    modified: '26 Sep 2026  16:33',
+    uploadedBy: 'Seann',
+    version: '01',
+    protection: 'no-copy',
+    reason: 'Backup storage full',
+    backupCopy: 'None',
+    compression: '—',
+    sha256: '—',
+    verification: 'Not verified',
+  },
+]
+
+// The folder the Files screen opens in.
+export const startFolder = finalProject
+
+// Open the app with ?storage=full to see the bar above 85% (frame 287:2).
+export const storage =
+  new URLSearchParams(location.search).get('storage') === 'full'
+    ? { usedGb: 230, capacityGb: 250 }
+    : { usedGb: 205, capacityGb: 250 }
+
+// ---------------------------------------------------------------------------
+// In-memory store: every Files action changes this, and the screen re-renders
+// through useFiles(). It lives at module level so it survives switching
+// screens. ponytail: replaced by API calls once docs/api.md exists.
+
+export type UploadStatus = 'waiting' | 'uploading' | 'uploaded'
+export type Upload = { id: number; name: string; bytes: number; progress: number; status: UploadStatus }
+
+type State = { entries: Entry[]; uploads: Upload[] }
+let state: State = { entries: initialEntries, uploads: [] }
+const listeners = new Set<() => void>()
+
+function set(next: Partial<State>) {
+  state = { ...state, ...next }
+  listeners.forEach((listener) => listener())
+}
+
+export function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+export const getState = () => state
+
+export const samePath = (a: string[], b: string[]) => a.join('/') === b.join('/')
+export const childPath = (folder: Folder) => [...folder.path, folder.name]
+
+// True when `entry` is `folder` or anything inside it.
+function isInside(entry: Entry, folder: Folder) {
+  const path = childPath(folder)
+  return entry === folder || entry.path.slice(0, path.length).join('/') === path.join('/')
+}
+
+// "name.ext" → "name (1).ext", "name (2).ext", … until it is free in `path`.
+export function uniqueName(path: string[], name: string, except?: Entry) {
+  const taken = new Set(state.entries.filter((e) => e !== except && samePath(e.path, path)).map((e) => e.name))
+  if (!taken.has(name)) return name
+  const dot = name.lastIndexOf('.')
+  const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+  for (let n = 1; ; n++) if (!taken.has(`${base} (${n})${ext}`)) return `${base} (${n})${ext}`
+}
+
+export function createFolder(path: string[], name: string) {
+  const folder: Folder = { kind: 'folder', name: uniqueName(path, name), path, modified: now() }
+  set({ entries: [...state.entries, folder] })
+  return folder
+}
+
+export function renameEntry(entry: Entry, name: string) {
+  const newName = uniqueName(entry.path, name, entry)
+  const renamed = { ...entry, name: newName }
+  const oldPath = entry.kind === 'folder' ? childPath(entry) : null
+  set({
+    entries: state.entries.map((e) => {
+      if (e === entry) return renamed
+      // Keep the contents of a renamed folder inside it.
+      if (oldPath && entry.kind === 'folder' && isInside(e, entry))
+        return { ...e, path: [...entry.path, newName, ...e.path.slice(oldPath.length)] }
+      return e
+    }),
+  })
+}
+
+export function moveEntry(entry: Entry, to: string[]) {
+  const newName = uniqueName(to, entry.name, entry)
+  const oldLength = entry.path.length
+  set({
+    entries: state.entries.map((e) => {
+      if (e === entry) return { ...e, path: to, name: newName }
+      if (entry.kind === 'folder' && isInside(e, entry)) return { ...e, path: [...to, newName, ...e.path.slice(oldLength + 1)] }
+      return e
+    }),
+  })
+}
+
+// The backup copy is kept on backup storage (team decision, 2026-10-08); the
+// Recovery screen will list deleted files. ponytail: the mock just drops them.
+export function deleteEntry(entry: Entry) {
+  set({ entries: state.entries.filter((e) => !(e === entry || (entry.kind === 'folder' && isInside(e, entry)))) })
+}
+
+// --- Uploads ---------------------------------------------------------------
+// One file at a time; each takes about 2.5 s. A finished file is added to the
+// folder as Pending verification: it is never Protected until its backup copy
+// is verified.
+
+let uploadFolder: string[] = []
+let uploadUser = ''
+let replaceNames = new Set<string>()
+let timer: ReturnType<typeof setInterval> | undefined
+let nextId = 1
+
+export function startUpload(files: { name: string; bytes: number }[], folder: string[], user: string, replace: string[]) {
+  uploadFolder = folder
+  uploadUser = user
+  replaceNames = new Set(replace)
+  set({ uploads: files.map((f) => ({ id: nextId++, name: f.name, bytes: f.bytes, progress: 0, status: 'waiting' })) })
+  clearInterval(timer)
+  timer = setInterval(tick, 100)
+}
+
+function tick() {
+  const current = state.uploads.find((u) => u.status !== 'uploaded')
+  if (!current) {
+    clearInterval(timer)
+    return
+  }
+  const progress = Math.min(100, current.progress + 4)
+  const done = progress === 100
+  set({
+    uploads: state.uploads.map((u) => (u === current ? { ...u, progress, status: done ? 'uploaded' : 'uploading' } : u)),
+  })
+  if (done) addUploadedFile(current)
+}
+
+function addUploadedFile(upload: Upload) {
+  const replacing = replaceNames.has(upload.name)
+  const old = state.entries.find((e) => e.kind === 'file' && e.name === upload.name && samePath(e.path, uploadFolder))
+  const ext = upload.name.includes('.') ? upload.name.split('.').pop()!.toUpperCase() : 'File'
+  const file: FileEntry = {
+    kind: 'file',
+    name: replacing ? upload.name : uniqueName(uploadFolder, upload.name),
+    path: uploadFolder,
+    type: ext,
+    size: formatBytes(upload.bytes),
+    modified: now(),
+    uploadedBy: uploadUser,
+    version: replacing && old?.kind === 'file' ? String(Number(old.version) + 1).padStart(2, '0') : '01',
+    protection: 'pending',
+    reason: 'Verification pending',
+    backupCopy: 'Stored',
+    compression: '—',
+    sha256: '—',
+    verification: 'Pending',
+  }
+  const others = replacing ? state.entries.filter((e) => e !== old) : state.entries
+  set({ entries: [...others, file] })
+}
+
+// Stops the queue. Files that finished stay; the rest are dropped.
+export function cancelUpload() {
+  clearInterval(timer)
+  set({ uploads: state.uploads.filter((u) => u.status === 'uploaded') })
+}
+
+export function clearUploads() {
+  set({ uploads: [] })
+}
+
+// --- Formatting -------------------------------------------------------------
+
+const units = ['KB', 'MB', 'GB'] as const
+
+export function formatBytes(bytes: number) {
+  let value = bytes / 1000
+  let unit = 0
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000
+    unit++
+  }
+  // Figma: "12 KB", "2.4 MB", "48.2 MB", "120 MB".
+  return `${unit === 0 ? Math.round(value) : +value.toFixed(1)} ${units[unit]}`
+}
+
+// "48.2 GB" → bytes; "—" → 0.
+export function parseSize(size: string) {
+  const [value, unit] = size.split(' ')
+  const power = units.indexOf(unit as (typeof units)[number])
+  return power < 0 ? 0 : Number(value) * 1000 ** (power + 1)
+}
+
+export function freeBytes() {
+  return (storage.capacityGb - storage.usedGb) * 1e9
+}
+
+function now() {
+  const d = new Date()
+  const month = d.toLocaleString('en-GB', { month: 'short' })
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return `${d.getDate()} ${month} ${d.getFullYear()}  ${time}`
+}
