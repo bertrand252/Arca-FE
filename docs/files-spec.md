@@ -434,13 +434,16 @@ No Figma frames yet; Bertrand approved our layout ("langsung coding
 usulanku"). Breakpoints `md` 768 and `lg` 1024. From 1024 up everything is
 as above, zoomed by min(height / 1024, width / 1440).
 
-- **Below 1024:** no zoom and the page scrolls. The sidebar becomes a bottom
-  nav (57 high, 1px FYP/Primary line on top; the active item has FYP/Selected
-  and a 4px FYP/Primary bar on top). The top bar wraps: logo (115 × 28), upload
+- **Below 1024:** no zoom and the page scrolls. The sidebar is hidden; a
+  burger (18 × 12, three 1.5 bars; **not from Figma**, Seann's library has
+  none) left of the logo opens the same sidebar as a 260-wide drawer from the
+  left over FYP/Primary at 60%, with the library "×" at 16,16. "×", Escape, a
+  tap outside, or choosing a screen closes it (Bertrand, 2026-10-29; this
+  replaced a bottom nav). The top bar wraps: burger, logo (115 × 28), upload
   icon and user on one row, the search box full width under them. Main has
   16 padding. The footer stacks its two groups. The Details panel covers the
   screen ("×" closes it), and View Versions does not open it there. The
-  upload tray is full width above the bottom nav. Dialogs keep 16 from the
+  upload tray is full width at the bottom. Dialogs keep 16 from the
   screen edges and shrink; their footer wraps.
 - **Files, 768–1023:** all columns, 24 apart instead of 48.
 - **Files, below 768:** columns checkbox, name, "⋮"; the size (or "Folder")
