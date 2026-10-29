@@ -22,6 +22,10 @@
   --color-nav-line: #bdb9b1; /* button square */
   --color-nav-ink: #242424; /* arrow stroke */
 
+  /* Raw values in Seann's FILES / VERSIONS and Sort frames (Main Page, 2026-10-29). */
+  --color-badge-ink: #ffffff; /* "CURRENT" badge text (328:3) */
+  --shadow-menu: 4px 4px 4px rgb(0 0 0 / 0.25); /* row "⋮" and Sort menus (331:376, 280:3363) */
+
   --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
@@ -117,6 +121,42 @@ html {
 
 body {
   @apply bg-background font-sans text-primary;
+}
+
+/* Hover on everything clickable (Wir, 2026-10-16). Figma only draws the
+   FYP/Selected fill of menu items and the "⋮" circle (Seann, 275:1885,
+   331:249); the rest is ours until the designers draw it:
+   hover-link  text buttons and links: underline
+   hover-fill  menu items, bordered and icon buttons: FYP/Selected fill
+   hover-dim   filled buttons, already underlined links, "×": 80% opacity */
+@layer base {
+  button:not(:disabled),
+  a[href] {
+    cursor: pointer;
+  }
+}
+/* Only on devices that can hover, like Tailwind's hover: variant, so a tap on
+   a touch screen does not leave the hover look stuck. */
+@utility hover-link {
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      text-decoration-line: underline;
+    }
+  }
+}
+@utility hover-fill {
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      background-color: var(--color-selected);
+    }
+  }
+}
+@utility hover-dim {
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      opacity: 0.8;
+    }
+  }
 }
 
 /* Files list scrollbar (99:1093): 13 wide, 8 wide FYP/Secondary thumb, radius 4. */

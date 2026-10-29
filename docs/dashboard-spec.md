@@ -6,7 +6,7 @@ updated 2026-10-15.
 | Frame | Node | What it shows |
 |---|---|---|
 | Dashboard – State A | 99:2 | Everything protected |
-| Dashboard – State B | 99:269 | Backup storage full, 170 GB unprotected |
+| Dashboard – State B | 99:269 | Backup storage full, 170 GB unprotected (the code shows about 86 GB: it counts the Files mock, 2026-10-29) |
 | Dashboard – Account menu open | 102:1502 | State A with the user dropdown open |
 
 - Status: drawn on the WIP page. The shell (sidebar, top bar, footer) was
@@ -59,11 +59,12 @@ borders; do not subtract them from the padding.
   - Tagline "PRIVATE DIGITAL ARCHIVE" at 30,67, 152 × 14, **raw** IBM Plex
     Mono Regular 11px, text case Upper, FYP/Primary (no FYP text style).
 - **Nav (`Contents`):** starts at y 117 (30 + 57 + 30). Items are 21 high
-  and 30 apart: item tops 117, 168, 219. Inside an item: horizontal, gap 30,
-  vertically centered: icon (home 16 × 18, files 17 × 15, versions 17 × 17,
-  #111111 raw), number (20 wide, System_Data, FYP/Secondary), label
-  (System_Data, **raw** #000000). Only three items (team decision,
-  2026-10-07), one group, no separator line between them.
+  and 30 apart: item tops 117, 168. Inside an item: horizontal, gap 30,
+  vertically centered: icon (home 16 × 18, files 17 × 15, #111111 raw),
+  number (20 wide, System_Data, FYP/Secondary), label (System_Data, **raw**
+  #000000). Only 01 HOME and 02 FILES, one group, no separator line between
+  them. 03 VERSIONS was removed: Versions merged into Files (Seann,
+  2026-10-29); the Dashboard frames on "Bertrand - WIP" still show it.
 - **Active item:** absolute frame 259 × 44 at x 0, y = item top − 11 (106 for
   HOME). Fill FYP/Selected, with a 6 × 44 FYP/Primary bar on its left edge.
   Dashboard → 01 HOME is active.
@@ -73,8 +74,10 @@ borders; do not subtract them from the padding.
 - **Box:** 1180 × 83 at 260,0. Horizontal auto layout, aligned right, padding
   23 / 33 / 23 / 33. FYP/Background fill, 1px FYP/Border line at the bottom.
 - **User area (right, the only item):** "Seann" in Body, FYP/Primary, then
-  the caret 8.8 × 4.4 (gap 15). The upload icon (and the bell before it) was
-  removed on 2026-10-15.
+  the caret 9 × 4 (gap 15, the library's since 2026-10-29). Before them, the
+  upload icon 15 × 19, gap 25: removed on 2026-10-15, back on 2026-10-29 to
+  match Seann's frames (247:1362 has it). On the Dashboard it opens Files
+  with the Upload dialog. No bell.
   - Clicking the name opens the account menu.
 
 ### Footer (`Footer`)
@@ -216,5 +219,5 @@ Secondary in FYP/Secondary; values are Secondary in FYP/Primary.
 - **Red vs. red + yellow status colors:** not decided yet (see
   docs/design-ideas.md).
 - **Icons:** sidebar and top-bar icons are exported from Seann's Main Page into
-  `src/components/icons.tsx`. Use `<Icon name="home" />`; the names are home,
-  files, versions, search, caret, and logout.
+  `src/components/icons.tsx`. Use `<Icon name="home" />`; the shell uses home,
+  files, search, caret, and logout.

@@ -6,21 +6,27 @@ import {
   childPath,
   clearUploads,
   createFolder,
+  currentVersion,
   deleteEntry,
   formatBytes,
+  formatStorage,
   freeBytes,
   getState,
   moveEntry,
   parseSize,
   renameEntry,
+  restoreVersion,
   samePath,
   startUpload,
   storage,
   subscribe,
   uniqueName,
+  versionLabel,
   type Entry,
+  type FileEntry,
   type Folder,
   type Upload,
+  type Version,
 } from '../mocks/files'
 
 // Pop-ups and the upload tray of the Files screen. Frames: "Bertrand - WIP",
@@ -140,7 +146,7 @@ export function MoveDialog({ entry, ...common }: Common & { entry: Entry }) {
           {['Home', ...path].map((name, i) => (
             <span key={i} className="flex gap-[10px]">
               {i > 0 && <span aria-hidden="true">/</span>}
-              <button type="button" onClick={() => open(path.slice(0, i))}>
+              <button type="button" className="hover-link" onClick={() => open(path.slice(0, i))}>
                 {name}
               </button>
             </span>
@@ -155,7 +161,7 @@ export function MoveDialog({ entry, ...common }: Common & { entry: Entry }) {
                 onClick={() => setSelected(folder)}
                 onDoubleClick={() => open(childPath(folder))}
                 onKeyDown={(e) => e.key === 'ArrowRight' && open(childPath(folder))}
-                className={`flex w-full items-center gap-[10px] border-b border-border px-[10px] py-[8px] text-left ${selected === folder ? 'bg-selected' : ''}`}
+                className={`hover-fill flex w-full items-center gap-[10px] border-b border-border px-[10px] py-[8px] text-left ${selected === folder ? 'bg-selected' : ''}`}
               >
                 <Icon name="files" className="h-[13.4px] w-[15.2px] shrink-0 text-primary" />
                 <span className="min-w-0 flex-1 truncate text-fyp-body text-primary">{folder.name}</span>
@@ -228,6 +234,42 @@ export function DeleteDialog({ entry, ...common }: Common & { entry: Entry }) {
           }}
         >
           Delete
+        </button>
+      </DialogFooter>
+    </Dialog>
+  )
+}
+
+// --- Restore version (no frame yet; Bertrand approved the flow, 2026-10-29) --
+// The chosen version is copied as a new current version; older ones stay.
+
+export function RestoreDialog({ file, version, ...common }: Common & { file: FileEntry; version: Version }) {
+  const next = versionLabel(currentVersion(file).number + 1)
+  return (
+    <Dialog title="Restore version" width="w-[480px]" {...common}>
+      <div className="flex flex-col gap-[10px]">
+        <p className="text-fyp-body text-primary">
+          Restore version {versionLabel(version.number)} of “{file.name}”?
+        </p>
+        <p className="text-fyp-secondary text-secondary">
+          It is saved as version {next}, the current version. The other versions are kept. The file is Unprotected
+          until the backup copy of version {next} is verified.
+        </p>
+      </div>
+      <DialogFooter>
+        <button type="button" className={button.secondary} onClick={common.onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          data-autofocus
+          className={button.primary}
+          onClick={() => {
+            restoreVersion(file, version)
+            common.onClose()
+          }}
+        >
+          Restore
         </button>
       </DialogFooter>
     </Dialog>
@@ -319,7 +361,8 @@ export function UploadDialog({
 
   function begin(replaceNames: string[]) {
     startUpload(
-      files.map((f) => ({ name: f.name, bytes: f.size })),
+      // Images keep a local URL so the Versions preview can show them (no API yet).
+      files.map((f) => ({ name: f.name, bytes: f.size, url: f.type.startsWith('image/') ? URL.createObjectURL(f) : undefined })),
       path,
       user,
       replaceNames,
@@ -352,7 +395,7 @@ export function UploadDialog({
             <div className="flex justify-between text-fyp-secondary text-primary">
               <span>YOUR STORAGE</span>
               <span>
-                {storage.usedGb} GB / {storage.capacityGb} GB
+                {formatStorage(storage.usedGb)} / {formatStorage(storage.capacityGb)}
               </span>
             </div>
             <div className="h-[10px] bg-secondary" aria-hidden="true">
@@ -449,7 +492,7 @@ export function UploadDialog({
                   type="button"
                   aria-label={`Remove ${f.name}`}
                   onClick={() => setFiles(files.filter((x) => x !== f))}
-                  className="text-fyp-body text-secondary"
+                  className="text-fyp-body text-secondary hover:text-primary"
                 >
                   ×
                 </button>
@@ -495,7 +538,8 @@ function DropZone({ compact, onFiles }: { compact: boolean; onFiles: (files: Fil
         onFiles(e.dataTransfer.files)
       }}
       // Figma centres the content and lets it overflow the 25 padding when compact.
-      className={`relative flex shrink-0 flex-col items-center justify-center gap-[10px] rounded-[2px] px-[25px] ${compact ? 'h-[120px]' : 'h-[280px]'} ${dragging ? 'bg-selected text-primary' : 'text-border'}`}
+      // Hover: the drag-over fill and line (Wir, 2026-10-16).
+      className={`relative flex shrink-0 flex-col items-center justify-center gap-[10px] rounded-[2px] px-[25px] hover:bg-selected hover:text-primary ${compact ? 'h-[120px]' : 'h-[280px]'} ${dragging ? 'bg-selected text-primary' : 'text-border'}`}
     >
       <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full">
         <rect
@@ -578,14 +622,15 @@ export function UploadTray() {
   const [collapsed, setCollapsed] = useState(false)
   if (!uploads.length) return null
   const done = uploads.every((u) => u.status === 'uploaded')
-  const box = 'flex w-[400px] flex-col rounded-[2px] border-t border-l border-border bg-background p-[20px]'
+  // Full width above the bottom nav below 1024.
+  const box = 'flex w-full flex-col rounded-[2px] border-t border-border bg-background p-[20px] lg:w-[400px] lg:border-l'
 
   if (done)
     return (
       <section aria-label="Uploads" className={`${box} gap-[5px]`}>
         <div className="flex items-center justify-between gap-[15px]">
           <h2 className="text-fyp-secondary text-primary">{uploadCount(uploads)}</h2>
-          <button type="button" aria-label="Close" onClick={clearUploads} className="text-fyp-header text-primary">
+          <button type="button" aria-label="Close" onClick={clearUploads} className="hover-dim text-fyp-header text-primary">
             ×
           </button>
         </div>
@@ -602,7 +647,7 @@ export function UploadTray() {
           aria-label={collapsed ? 'Expand uploads' : 'Collapse uploads'}
           aria-expanded={!collapsed}
           onClick={() => setCollapsed(!collapsed)}
-          className="flex size-[15px] items-center justify-center text-primary"
+          className="hover-fill flex size-[15px] items-center justify-center text-primary"
         >
           <Icon name="caret" className={collapsed ? 'rotate-180' : undefined} />
         </button>

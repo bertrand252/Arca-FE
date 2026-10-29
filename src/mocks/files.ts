@@ -2,6 +2,8 @@
 // docs/api.md once added). Values come from the "Bertrand - WIP" Files frames;
 // see docs/files-spec.md for where the frames disagree with each other.
 
+import { allProtected } from './dashboard'
+
 // protected: verified backup copy. no-copy: no backup copy (red).
 // pending: backup copy stored but not verified yet (yellow). Only "protected"
 // counts as Protected.
@@ -9,15 +11,19 @@ export type Protection = 'protected' | 'no-copy' | 'pending'
 
 export type Folder = { kind: 'folder'; name: string; path: string[]; modified: string }
 
+// One saved version of a file. `url` is a local preview of an image uploaded
+// in this session; the mock files have no content to show.
+export type Version = { number: number; modified: string; size: string; url?: string }
+
 export type FileEntry = {
   kind: 'file'
   name: string
   path: string[] // folders from Home down to the file's folder
   type: string // extension shown in the TYPE column
-  size: string
-  modified: string
+  size: string // size of the current version
+  modified: string // date of the current version
   uploadedBy: string
-  version: string
+  versions: Version[] // oldest first; the last one is the current version
   protection: Protection
   reason: string
   backupCopy: string
@@ -43,7 +49,14 @@ const initialEntries: Entry[] = [
     size: '48.2 GB',
     modified: '29 Sep 2026  14:21',
     uploadedBy: 'Seann',
-    version: '03',
+    // Main Page 328:3, made consistent (Bertrand, 2026-10-29): four versions,
+    // the newest (04) is current. Figma lists 01–03 with CURRENT on 01.
+    versions: [
+      { number: 1, modified: '22 Sep 2026  16:05', size: '48.2 GB' },
+      { number: 2, modified: '25 Sep 2026  10:32', size: '48.2 GB' },
+      { number: 3, modified: '27 Sep 2026  09:40', size: '48.2 GB' },
+      { number: 4, modified: '29 Sep 2026  14:21', size: '48.2 GB' },
+    ],
     protection: 'no-copy',
     reason: 'Backup storage full',
     backupCopy: 'None',
@@ -59,7 +72,7 @@ const initialEntries: Entry[] = [
     size: '1.8 GB',
     modified: '28 Sep 2026  18:42',
     uploadedBy: 'Seann',
-    version: '01',
+    versions: [{ number: 1, modified: '28 Sep 2026  18:42', size: '1.8 GB' }],
     protection: 'protected',
     reason: '—',
     backupCopy: 'Stored',
@@ -76,7 +89,7 @@ const initialEntries: Entry[] = [
     size: '26.1 GB',
     modified: '27 Sep 2026  11:20',
     uploadedBy: 'Seann',
-    version: '01',
+    versions: [{ number: 1, modified: '27 Sep 2026  11:20', size: '26.1 GB' }],
     protection: 'protected',
     reason: '—',
     backupCopy: 'Stored',
@@ -92,7 +105,12 @@ const initialEntries: Entry[] = [
     size: '120 MB',
     modified: '27 Sep 2026  10:12',
     uploadedBy: 'Seann',
-    version: '04',
+    versions: [
+      { number: 1, modified: '18 Sep 2026  09:15', size: '96 MB' },
+      { number: 2, modified: '21 Sep 2026  20:47', size: '104 MB' },
+      { number: 3, modified: '24 Sep 2026  13:02', size: '112 MB' },
+      { number: 4, modified: '27 Sep 2026  10:12', size: '120 MB' },
+    ],
     protection: 'pending',
     reason: 'Verification pending',
     backupCopy: 'Stored, compressed',
@@ -108,7 +126,7 @@ const initialEntries: Entry[] = [
     size: '37.5 GB',
     modified: '26 Sep 2026  16:33',
     uploadedBy: 'Seann',
-    version: '01',
+    versions: [{ number: 1, modified: '26 Sep 2026  16:33', size: '37.5 GB' }],
     protection: 'no-copy',
     reason: 'Backup storage full',
     backupCopy: 'None',
@@ -118,14 +136,32 @@ const initialEntries: Entry[] = [
   },
 ]
 
+// Dashboard State A (?state=a): every file has a verified backup copy.
+const stateAEntries = initialEntries.map((e): Entry =>
+  e.kind === 'file'
+    ? {
+        ...e,
+        protection: 'protected',
+        reason: '—',
+        backupCopy: 'Stored',
+        sha256: e.sha256 === '—' ? '9e17b4c05a2d...7c3f' : e.sha256,
+        verification: 'Verified',
+      }
+    : e,
+)
+
 // The folder the Files screen opens in.
 export const startFolder = finalProject
 
-// Open the app with ?storage=full to see the bar above 85% (frame 287:2).
+// Seann's frames: "0.67 TB / 2.00 TB", 33%. Open the app with ?storage=full
+// to see the bar above 85% (92%, as in frame 287:2).
 export const storage =
   new URLSearchParams(location.search).get('storage') === 'full'
-    ? { usedGb: 230, capacityGb: 250 }
-    : { usedGb: 205, capacityGb: 250 }
+    ? { usedGb: 1840, capacityGb: 2000 }
+    : { usedGb: 666, capacityGb: 2000 } // shows "0.67 TB" and 33%, as drawn
+
+// 666 → "0.67 TB".
+export const formatStorage = (gb: number) => `${(gb / 1000).toFixed(2)} TB`
 
 // ---------------------------------------------------------------------------
 // In-memory store: every Files action changes this, and the screen re-renders
@@ -133,10 +169,10 @@ export const storage =
 // screens. ponytail: replaced by API calls once docs/api.md exists.
 
 export type UploadStatus = 'waiting' | 'uploading' | 'uploaded'
-export type Upload = { id: number; name: string; bytes: number; progress: number; status: UploadStatus }
+export type Upload = { id: number; name: string; bytes: number; url?: string; progress: number; status: UploadStatus }
 
 type State = { entries: Entry[]; uploads: Upload[] }
-let state: State = { entries: initialEntries, uploads: [] }
+let state: State = { entries: allProtected ? stateAEntries : initialEntries, uploads: [] }
 const listeners = new Set<() => void>()
 
 function set(next: Partial<State>) {
@@ -201,6 +237,30 @@ export function moveEntry(entry: Entry, to: string[]) {
   })
 }
 
+// "04" for version 4.
+export const versionLabel = (n: number) => String(n).padStart(2, '0')
+export const currentVersion = (file: FileEntry) => file.versions[file.versions.length - 1]
+
+// Restore (Bertrand, 2026-10-29): the chosen version is copied as a new,
+// current version; the older versions stay. The new version has no verified
+// backup copy yet, so the file is Pending verification, never Protected.
+export function restoreVersion(file: FileEntry, version: Version) {
+  const restored: Version = { ...version, number: currentVersion(file).number + 1, modified: now() }
+  const next: FileEntry = {
+    ...file,
+    size: restored.size,
+    modified: restored.modified,
+    versions: [...file.versions, restored],
+    protection: 'pending',
+    reason: 'Verification pending',
+    backupCopy: 'Stored',
+    compression: '—',
+    sha256: '—',
+    verification: 'Pending',
+  }
+  set({ entries: state.entries.map((e) => (e === file ? next : e)) })
+}
+
 // The backup copy is kept on backup storage (team decision, 2026-10-08); the
 // Recovery screen will list deleted files. ponytail: the mock just drops them.
 export function deleteEntry(entry: Entry) {
@@ -218,11 +278,11 @@ let replaceNames = new Set<string>()
 let timer: ReturnType<typeof setInterval> | undefined
 let nextId = 1
 
-export function startUpload(files: { name: string; bytes: number }[], folder: string[], user: string, replace: string[]) {
+export function startUpload(files: { name: string; bytes: number; url?: string }[], folder: string[], user: string, replace: string[]) {
   uploadFolder = folder
   uploadUser = user
   replaceNames = new Set(replace)
-  set({ uploads: files.map((f) => ({ id: nextId++, name: f.name, bytes: f.bytes, progress: 0, status: 'waiting' })) })
+  set({ uploads: files.map((f) => ({ ...f, id: nextId++, progress: 0, status: 'waiting' })) })
   clearInterval(timer)
   timer = setInterval(tick, 100)
 }
@@ -245,15 +305,18 @@ function addUploadedFile(upload: Upload) {
   const replacing = replaceNames.has(upload.name)
   const old = state.entries.find((e) => e.kind === 'file' && e.name === upload.name && samePath(e.path, uploadFolder))
   const ext = upload.name.includes('.') ? upload.name.split('.').pop()!.toUpperCase() : 'File'
+  // Replace adds a version to the existing file.
+  const older = replacing && old?.kind === 'file' ? old.versions : []
+  const version: Version = { number: older.length ? older[older.length - 1].number + 1 : 1, modified: now(), size: formatBytes(upload.bytes), url: upload.url }
   const file: FileEntry = {
     kind: 'file',
     name: replacing ? upload.name : uniqueName(uploadFolder, upload.name),
     path: uploadFolder,
     type: ext,
-    size: formatBytes(upload.bytes),
-    modified: now(),
+    size: version.size,
+    modified: version.modified,
     uploadedBy: uploadUser,
-    version: replacing && old?.kind === 'file' ? String(Number(old.version) + 1).padStart(2, '0') : '01',
+    versions: [...older, version],
     protection: 'pending',
     reason: 'Verification pending',
     backupCopy: 'Stored',
@@ -301,9 +364,18 @@ export function freeBytes() {
   return (storage.capacityGb - storage.usedGb) * 1e9
 }
 
+// "29 Sep 2026  14:21" → time in ms, for sorting by Modified.
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+export function parseDate(text: string) {
+  const [day, month, year, time] = text.split(/\s+/)
+  const [hour, minute] = time.split(':')
+  return new Date(+year, months.indexOf(month), +day, +hour, +minute).getTime()
+}
+
+// Same month names as the mock dates. toLocaleString('en-GB') gives "Sept",
+// which broke sorting by Modified for files added in September.
 function now() {
   const d = new Date()
-  const month = d.toLocaleString('en-GB', { month: 'short' })
   const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  return `${d.getDate()} ${month} ${d.getFullYear()}  ${time}`
+  return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}  ${time}`
 }

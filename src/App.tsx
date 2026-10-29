@@ -9,14 +9,15 @@ function App() {
   const [user, setUser] = useState<User | null>(null)
   const [screen, setScreen] = useState<Screen>('home')
   const [unprotectedOnly, setUnprotectedOnly] = useState(false)
+  const [uploadOnOpen, setUploadOnOpen] = useState(false) // Files opens with the Upload dialog
 
   if (!user) return <Login onLogin={setUser} />
 
   // ponytail: plain state instead of a router (Bertrand, 2026-10-15); add one if URLs per screen are needed.
   function navigate(next: Screen) {
-    if (next === 'versions') return // Versions is not built yet.
     setScreen(next)
     setUnprotectedOnly(false)
+    setUploadOnOpen(false)
   }
   function logout() {
     setUser(null)
@@ -29,6 +30,7 @@ function App() {
         key={String(unprotectedOnly)}
         user={user}
         unprotectedOnly={unprotectedOnly}
+        uploadOnOpen={uploadOnOpen}
         onLogout={logout}
         onNavigate={navigate}
       />
@@ -42,6 +44,10 @@ function App() {
       onOpenUnprotected={() => {
         setScreen('files')
         setUnprotectedOnly(true)
+      }}
+      onUpload={() => {
+        setScreen('files')
+        setUploadOnOpen(true)
       }}
     />
   )

@@ -1,9 +1,25 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Menu, MenuItem } from '../components/Menu'
 import { Shell, type Screen } from '../components/Shell'
 import { Icon, type IconName } from '../components/icons'
 import type { User } from '../mocks/auth'
 import { dashboard } from '../mocks/dashboard'
-import { getState, samePath, startFolder, storage, subscribe, type Entry, type FileEntry, type Protection } from '../mocks/files'
+import {
+  currentVersion,
+  formatStorage,
+  getState,
+  parseDate,
+  parseSize,
+  samePath,
+  startFolder,
+  storage,
+  subscribe,
+  versionLabel,
+  type Entry,
+  type FileEntry,
+  type Protection,
+} from '../mocks/files'
+import { VersionsView } from './FileVersions'
 import {
   DeleteDialog,
   DownloadDialog,
@@ -15,17 +31,30 @@ import {
   UploadTray,
 } from './FilesDialogs'
 
-// Figma: "Bertrand - WIP", sections "Files / Main screens" (165:2, 99:1093,
-// 287:2), "Files / File details", "Files / Action menus", and the overlay
-// frames (see FilesDialogs.tsx). Spec: docs/files-spec.md.
+// Figma: Seann's "Main Page", section "Website" (Files 278:2673, 261:1853,
+// 253:25817; Sort 280:3079; row menu 275:1885), followed since 2026-10-29.
+// Details, dialogs and the upload tray are from "Bertrand - WIP" (see
+// FilesDialogs.tsx). Spec: docs/files-spec.md.
 
-const columns = 'grid grid-cols-[17px_minmax(0,1fr)_50px_65px_150px_3px] items-center gap-x-[45px] px-[11.5px]'
-const block = 'flex items-center border-b border-border py-[13px]'
+// Rows 37 high, padding 8 / 11.5, gap 48: checkbox 17, NAME (230 with the
+// Details panel open), TYPE 50, SIZE 65, MODIFIED 140, "⋮" 35.
+// Below 768 (phones): checkbox, name (with size and date under it), "⋮" only.
+// 768–1023 (portrait tablets): every column, 24 apart instead of 48.
+const columns =
+  'grid grid-cols-[17px_minmax(0,1fr)_35px] items-center gap-x-[24px] px-[11.5px] md:grid-cols-[17px_minmax(0,1fr)_50px_65px_140px_35px] lg:gap-x-[48px]'
+const headerColumns =
+  'grid grid-cols-[17px_minmax(0,1fr)_55px] items-center gap-x-[24px] md:grid-cols-[17px_minmax(0,1fr)_50px_65px_140px_55px] lg:gap-x-[48px]'
+const wideOnly = 'hidden md:block' // TYPE, SIZE, MODIFIED cells
 // Click areas of the checkbox and "⋮": the full row height, out to the
-// table edge and halfway into the next column (45 / 2), so a near-miss does
-// not open the file (Bertrand, 2026-10-15). The icons stay where Figma has them.
-const checkboxHit = '-ml-[11.5px] flex w-[51px] shrink-0 items-center pl-[11.5px]'
-const menuHit = '-mr-[11.5px] flex h-[36px] w-[37px] shrink-0 items-center justify-end pr-[11.5px]'
+// table edge and halfway into the next column (48 / 2), so a near-miss does
+// nothing (Bertrand, 2026-10-15). The icons stay where Figma has them.
+const checkboxHit = 'group -ml-[11.5px] flex w-[40.5px] shrink-0 items-center pl-[11.5px] lg:w-[52.5px]'
+// Hover (Wir, 2026-10-16; not drawn yet): the box fills with FYP/Selected.
+const checkboxIcon = 'rounded-[2px] text-primary group-hover:bg-selected'
+const menuHit = '-mr-[11.5px] -ml-[12px] flex h-[36px] w-[58.5px] shrink-0 items-center justify-end pr-[11.5px] lg:-ml-[24px] lg:w-[70.5px]'
+// Toolbar buttons (261:1853): padding 4 / 6, radius 2, icon gap 10,
+// FYP/Selected on hover (as drawn in 253:25817).
+const toolButton = 'hover-fill flex items-center gap-[10px] rounded-[2px] px-[6px] py-[4px] text-fyp-secondary text-primary'
 
 const dotColor: Record<Protection, string> = {
   protected: 'bg-status-online',
@@ -36,6 +65,32 @@ const dotColor: Record<Protection, string> = {
 const keyOf = (e: Entry) => [...e.path, e.name].join('/')
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
+// Sort (Seann, 280:3079). "New to old" is each key's natural order: Name and
+// Type A to Z, Size largest first, Modified newest first; "Old to new" is the
+// reverse. Folders stay above files, and have no type or size, so those keys
+// order folders by name.
+type SortKey = 'name' | 'type' | 'size' | 'modified'
+const sortKeys: { key: SortKey; label: string }[] = [
+  { key: 'name', label: 'Name' },
+  { key: 'type', label: 'Type' },
+  { key: 'size', label: 'Size' },
+  { key: 'modified', label: 'Modified' },
+]
+const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name, 'en', { numeric: true })
+const compare: Record<SortKey, (a: Entry, b: Entry) => number> = {
+  name: byName,
+  type: (a, b) => (a.kind === 'file' && b.kind === 'file' ? a.type.localeCompare(b.type) : 0) || byName(a, b),
+  size: (a, b) => (a.kind === 'file' && b.kind === 'file' ? parseSize(b.size) - parseSize(a.size) : 0) || byName(a, b),
+  modified: (a, b) => parseDate(b.modified) - parseDate(a.modified) || byName(a, b),
+}
+const protectionFilters: { key: Protection; label: string; dot: string }[] = [
+  { key: 'protected', label: 'Protected', dot: 'bg-status-online' },
+  { key: 'pending', label: 'Pending', dot: 'bg-symbol-2' },
+  { key: 'no-copy', label: 'Unprotected', dot: 'bg-symbol-1' },
+]
+
+type RowAction = 'download' | 'versions' | 'rename' | 'move' | 'delete'
+
 type DialogState =
   | { kind: 'new-folder' }
   | { kind: 'rename' | 'move' | 'delete'; entry: Entry }
@@ -44,34 +99,46 @@ type DialogState =
 type FilesProps = {
   user: User
   unprotectedOnly: boolean // opened from the Dashboard links
+  uploadOnOpen: boolean // opened from the Dashboard's top-bar upload icon
   onLogout: () => void
   onNavigate: (screen: Screen) => void
 }
 
-export function Files({ user, unprotectedOnly: initialFilter, onLogout, onNavigate }: FilesProps) {
+export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLogout, onNavigate }: FilesProps) {
   const [folder, setFolder] = useState(startFolder)
   const [back, setBack] = useState<string[][]>([])
   const [forward, setForward] = useState<string[][]>([])
   const [unprotectedOnly, setUnprotectedOnly] = useState(initialFilter)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [details, setDetails] = useState<FileEntry | null>(null)
+  // Keys, not entries: an action (e.g. Restore) replaces the entry in the store.
+  const [detailsKey, setDetailsKey] = useState<string | null>(null)
+  const [versionsKey, setVersionsKey] = useState<string | null>(null) // FILES / VERSIONS is open
+  const [sortBy, setSortBy] = useState<SortKey>('name')
+  const [newFirst, setNewFirst] = useState(true)
+  const [shown, setShown] = useState<Set<Protection>>(new Set()) // Protection filter; empty = all
+  const [sortMenu, setSortMenu] = useState(false)
   const [newMenu, setNewMenu] = useState(false)
   const [rowMenu, setRowMenu] = useState<{ entry: Entry; top: number } | null>(null)
   const [dialog, setDialog] = useState<DialogState | null>(null)
-  const [uploadOpen, setUploadOpen] = useState(false)
+  const [uploadOpen, setUploadOpen] = useState(uploadOnOpen)
   // The button that opened the current menu; focus returns there after its dialog.
   const opener = useRef<HTMLElement | null>(null)
   const list = useRef<HTMLDivElement>(null)
 
   const { entries } = useSyncExternalStore(subscribe, getState)
   const allFiles = entries.filter((e): e is FileEntry => e.kind === 'file')
-  // Folders first, then files, each in the order they were added.
-  const sorted = [...entries.filter((e) => e.kind === 'folder'), ...allFiles]
+  const details = allFiles.find((f) => keyOf(f) === detailsKey) ?? null
+  const versionsFile = allFiles.find((f) => keyOf(f) === versionsKey) ?? null
+  const order = (a: Entry, b: Entry) => (newFirst ? 1 : -1) * compare[sortBy](a, b)
+  const sorted = [...entries.filter((e) => e.kind === 'folder').sort(order), ...allFiles.sort(order)]
   const listed: Entry[] = unprotectedOnly
-    ? allFiles.filter((f) => f.protection !== 'protected')
+    ? sorted.filter((e) => e.kind === 'file' && e.protection !== 'protected')
     : sorted.filter((e) => samePath(e.path, folder))
-  const rows = listed.filter((e) => e.name.toLowerCase().includes(query.trim().toLowerCase()))
+  // The Protection filter shows matching files only, no folders (280:3079).
+  const rows = listed.filter(
+    (e) => e.name.toLowerCase().includes(query.trim().toLowerCase()) && (!shown.size || (e.kind === 'file' && shown.has(e.protection))),
+  )
   const selectedEntries = rows.filter((e) => selected.has(keyOf(e)))
   const allChecked = rows.length > 0 && rows.every((e) => selected.has(keyOf(e)))
 
@@ -90,7 +157,21 @@ export function Files({ user, unprotectedOnly: initialFilter, onLogout, onNaviga
     setUnprotectedOnly(false)
     setQuery('')
     setSelected(new Set())
-    setDetails(null)
+    setDetailsKey(null)
+    setVersionsKey(null)
+  }
+
+  // NAME / MODIFIED headers: a new key starts at "New to old", the same key flips the order.
+  function sortColumn(key: SortKey) {
+    setNewFirst(key === sortBy ? !newFirst : true)
+    setSortBy(key)
+  }
+
+  function toggleShown(key: Protection) {
+    const next = new Set(shown)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    setShown(next)
   }
 
   function toggle(key: string) {
@@ -104,27 +185,35 @@ export function Files({ user, unprotectedOnly: initialFilter, onLogout, onNaviga
   function closeDialog() {
     setDialog(null)
     setSelected(new Set())
-    setDetails(null)
+    setDetailsKey(null)
   }
 
   function openRowMenu(entry: Entry, button: HTMLElement) {
     const row = button.closest<HTMLElement>('[role=row]')!
     opener.current = button
-    // Right under the row; offsets ignore the page zoom.
-    setRowMenu({ entry, top: row.offsetTop + row.offsetHeight - list.current!.scrollTop })
+    // Level with the top of the 22 × 22 circle behind "⋮" (6.5 below the row
+    // top, Seann's fix 275:1885); offsets ignore the page zoom.
+    setRowMenu({ entry, top: row.offsetTop + 6.5 - list.current!.scrollTop })
   }
 
-  function rowAction(kind: 'download' | 'rename' | 'move' | 'delete', entry: Entry) {
+  function rowAction(kind: RowAction, entry: Entry) {
     setRowMenu(null)
-    setDialog(kind === 'download' ? { kind, items: [entry] } : { kind, entry })
+    if (kind === 'versions') {
+      // FILES / VERSIONS keeps the file's Details panel open (328:3), except
+      // below 1024 wide, where the panel would cover the page.
+      setVersionsKey(keyOf(entry))
+      setDetailsKey(matchMedia('(min-width: 1024px)').matches ? keyOf(entry) : null)
+      setSelected(new Set())
+    } else setDialog(kind === 'download' ? { kind, items: [entry] } : { kind, entry })
   }
 
   function clickRow(entry: Entry) {
     if (entry.kind === 'folder') return open([...entry.path, entry.name])
     setSelected(new Set([keyOf(entry)]))
-    setDetails(entry)
+    setDetailsKey(keyOf(entry))
   }
 
+  const single = selectedEntries.length === 1 ? selectedEntries[0] : null
   const used = Math.round((storage.usedGb / storage.capacityGb) * 100)
   const folders = listed.filter((e) => e.kind === 'folder').length
   const files = listed.length - folders
@@ -138,33 +227,51 @@ export function Files({ user, unprotectedOnly: initialFilter, onLogout, onNaviga
       uptime={dashboard.statusUptime}
       onLogout={onLogout}
       onNavigate={onNavigate}
+      onUpload={() => setUploadOpen(true)}
+      padY="lg:py-[22px]"
       fit
       mainLine
-      search={<SearchBox value={query} onChange={setQuery} />}
-      panel={details && <DetailsPanel file={details} onClose={() => setDetails(null)} />}
+      search={
+        <SearchBox
+          value={query}
+          onChange={(value) => {
+            setQuery(value)
+            setVersionsKey(null) // the results are in the file list, not on FILES / VERSIONS
+          }}
+        />
+      }
+      panel={details && <DetailsPanel file={details} onClose={() => setDetailsKey(null)} />}
       tray={!uploadOpen && <UploadTray />}
     >
       <div className="flex min-h-0 flex-1 flex-col">
-        {/* Title */}
-        <section className="flex items-end justify-between border-b border-border pb-[15px]">
-          <div className="flex flex-col">
+        {/* Title; "FILES / VERSIONS" while the Versions sub-page is open (328:3). */}
+        {/* 101 high, padding bottom 16; the nav row is 23 high with the buttons 33 apart. */}
+        {/* Below 768 the storage block goes under the title, full width. */}
+        <section className="flex flex-col gap-[16px] border-b border-border pb-[16px] md:flex-row md:items-end md:justify-between">
+          <div className="flex min-w-0 flex-col">
             <span className="text-fyp-body text-primary">02</span>
-            <h1 className="text-fyp-title text-primary">Files</h1>
-            <div className="flex h-[18px] items-center">
-              <nav aria-label="History" className="ml-px flex gap-[6px]">
-                <NavButton icon="back" label="Back" disabled={!back.length} onClick={() => open(back[back.length - 1], 'back')} />
-                <NavButton icon="forward" label="Forward" disabled={!forward.length} onClick={() => open(forward[0], 'forward')} />
+            <h1 className="text-fyp-title text-primary">{versionsFile ? 'Files / Versions' : 'Files'}</h1>
+            <div className="flex min-h-[23px] flex-wrap items-center gap-y-[6px]">
+              <nav aria-label="History" className="flex gap-[9px]">
+                {/* On FILES / VERSIONS, Back returns to the file list. */}
+                <NavButton
+                  icon="back"
+                  label="Back"
+                  disabled={!versionsFile && !back.length}
+                  onClick={() => (versionsFile ? setVersionsKey(null) : open(back[back.length - 1], 'back'))}
+                />
+                <NavButton icon="forward" label="Forward" disabled={!!versionsFile || !forward.length} onClick={() => open(forward[0], 'forward')} />
                 {/* ponytail: the mock never changes; Refresh reloads from the API once it exists. */}
                 <NavButton icon="refresh" label="Refresh" onClick={() => {}} />
               </nav>
-              <nav aria-label="Breadcrumb" className="ml-[15px] flex items-center gap-[10px] text-fyp-secondary text-secondary">
+              <nav aria-label="Breadcrumb" className="ml-[9px] flex flex-wrap items-center gap-[10px] text-fyp-secondary text-secondary">
                 {['Home', ...folder].map((name, i) => (
                   <span key={i} className="flex items-center gap-[10px]">
                     {i > 0 && <span aria-hidden="true">/</span>}
-                    {i === folder.length && !unprotectedOnly ? (
+                    {i === folder.length && !unprotectedOnly && !versionsFile ? (
                       <span aria-current="page">{name}</span>
                     ) : (
-                      <button type="button" onClick={() => open(folder.slice(0, i))}>
+                      <button type="button" className="hover-link" onClick={() => open(folder.slice(0, i))}>
                         {name}
                       </button>
                     )}
@@ -173,11 +280,11 @@ export function Files({ user, unprotectedOnly: initialFilter, onLogout, onNaviga
               </nav>
             </div>
           </div>
-          <div className="flex w-[240px] flex-col gap-[5px] text-fyp-secondary text-primary">
+          <div className="flex w-full shrink-0 flex-col gap-[5px] text-fyp-secondary text-primary md:w-[240px]">
             <span>STORAGE</span>
             <div className="flex justify-between">
               <span>
-                {storage.usedGb} GB / {storage.capacityGb} GB
+                {formatStorage(storage.usedGb)} / {formatStorage(storage.capacityGb)}
               </span>
               <span>{used}%</span>
             </div>
@@ -188,8 +295,13 @@ export function Files({ user, unprotectedOnly: initialFilter, onLogout, onNaviga
           </div>
         </section>
 
-        {/* Toolbar (the grid/list toggle was removed on 2026-10-15) */}
-        <section className={`${block} gap-[50px]`}>
+        {versionsFile ? (
+          <VersionsView file={versionsFile} />
+        ) : (
+        <>
+        {/* Toolbar (261:1853): New, Download (only with a selection), Move, Delete; 61 high, gap 50. */}
+        {/* Below 640 the Download / Move / Delete labels hide (icons only) and the gaps shrink. */}
+        <section className="flex items-center gap-[12px] border-b border-border py-[13px] sm:gap-[50px]">
           <div className="relative">
             <button
               type="button"
@@ -199,7 +311,7 @@ export function Files({ user, unprotectedOnly: initialFilter, onLogout, onNaviga
                 opener.current = e.currentTarget
                 setNewMenu(!newMenu)
               }}
-              className="flex items-center gap-[10px] rounded-[2px] bg-primary px-[10px] py-[8px] text-fyp-secondary text-background"
+              className="hover-dim flex items-center gap-[10px] rounded-[2px] bg-primary px-[10px] py-[8px] text-fyp-secondary text-background"
             >
               <Icon name="plus" />
               New
@@ -207,7 +319,7 @@ export function Files({ user, unprotectedOnly: initialFilter, onLogout, onNaviga
             {newMenu && (
               <Menu onClose={() => setNewMenu(false)} returnFocus={opener.current} className="top-[40px] left-px w-[200px] rounded-[2px]">
                 <MenuItem
-                  className="h-[49px] border-b border-border px-[15px]"
+                  className="hover-fill h-[49px] border-b border-border px-[15px]"
                   icon={<Icon name="files" className="h-[13.4px] w-[15.2px]" />}
                   onClick={() => {
                     setNewMenu(false)
@@ -217,7 +329,7 @@ export function Files({ user, unprotectedOnly: initialFilter, onLogout, onNaviga
                   New folder
                 </MenuItem>
                 <MenuItem
-                  className="h-[48px] px-[15px]"
+                  className="hover-fill h-[48px] px-[15px]"
                   icon={<Icon name="uploadFile" />}
                   onClick={() => {
                     setNewMenu(false)
@@ -229,27 +341,223 @@ export function Files({ user, unprotectedOnly: initialFilter, onLogout, onNaviga
               </Menu>
             )}
           </div>
+          {selectedEntries.length > 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                opener.current = e.currentTarget
+                setDialog({ kind: 'download', items: selectedEntries })
+              }}
+              className={toolButton}
+            >
+              <Icon name="download" />
+              <span className="sr-only sm:not-sr-only">Download</span>
+            </button>
+          )}
+          {/* Move and Delete act on one selected item; Figma never dims them. */}
           <button
             type="button"
-            disabled={!selectedEntries.length}
+            disabled={!single}
             onClick={(e) => {
               opener.current = e.currentTarget
-              setDialog({ kind: 'download', items: selectedEntries })
+              if (single) setDialog({ kind: 'move', entry: single })
             }}
-            className="flex items-center gap-[10px] text-fyp-secondary text-primary disabled:opacity-45"
+            className={toolButton}
           >
-            <Icon name="download" />
-            Download
+            <Icon name="moveFolder" />
+            <span className="sr-only sm:not-sr-only">Move</span>
+          </button>
+          <button
+            type="button"
+            disabled={!single}
+            onClick={(e) => {
+              opener.current = e.currentTarget
+              if (single) setDialog({ kind: 'delete', entry: single })
+            }}
+            className={toolButton}
+          >
+            <Icon name="trashFill" />
+            <span className="sr-only sm:not-sr-only">Delete</span>
           </button>
         </section>
-        {/* Summary and legend, or the Unprotected filter */}
-        <section className={`${block} gap-[10px] text-fyp-secondary text-secondary`}>
+
+        {/* File list; it scrolls inside Main when it is taller than the window. */}
+        <div role="table" aria-label="Files" className="relative flex min-h-0 flex-1 flex-col">
+          {/* Header (278:2750): 51 high, padding 15 / 7 / 15 / 12, gap 48, the full
+              816 width; NAME takes 230 like the rows, SORT sits in a 55 column. */}
+          <div role="row" className={`${headerColumns} border-b border-border py-[15px] pr-[7px] pl-[12px] text-fyp-secondary text-primary`}>
+            <span role="columnheader" className="flex h-[20px] items-center">
+              <button
+                type="button"
+                className={`${checkboxHit} h-[50px]`}
+                aria-label={allChecked ? 'Clear selection' : 'Select all'}
+                onClick={() => setSelected(allChecked ? new Set() : new Set(rows.map(keyOf)))}
+              >
+                <Icon name={allChecked ? 'checked' : 'checkbox'} className={checkboxIcon} />
+              </button>
+            </span>
+            <SortHeader label="NAME" active={sortBy === 'name'} newFirst={newFirst} onClick={() => sortColumn('name')} />
+            <span role="columnheader" className={wideOnly} aria-sort={sortBy === 'type' ? (newFirst ? 'ascending' : 'descending') : undefined}>
+              TYPE
+            </span>
+            <span role="columnheader" className={wideOnly} aria-sort={sortBy === 'size' ? (newFirst ? 'descending' : 'ascending') : undefined}>
+              SIZE
+            </span>
+            <SortHeader
+              label="MODIFIED"
+              className="hidden md:flex"
+              active={sortBy === 'modified'}
+              newFirst={newFirst}
+              onClick={() => sortColumn('modified')}
+            />
+            {/* SORT (280:3079): 68 × 23, FYP/Selected, radius 3, padding 7, right edge 1 from the table's. */}
+            <span role="columnheader" className="flex h-[20px] items-center justify-end">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={sortMenu}
+                onClick={(e) => {
+                  opener.current = e.currentTarget
+                  setSortMenu(!sortMenu)
+                }}
+                // FYP/Selected at 76% (278:2673), full while open (280:3079) or hovered.
+                className={`-mr-[6px] flex h-[23px] shrink-0 items-center gap-[5px] rounded-[3px] px-[7px] text-fyp-secondary text-primary hover:bg-selected ${sortMenu ? 'bg-selected' : 'bg-selected/76'}`}
+              >
+                <Icon name="sort" />
+                SORT
+              </button>
+            </span>
+          </div>
+          {/* Rows are 800 wide: 3 apart from the 13-wide scrollbar, whose space
+              is always kept, as drawn (278:2770). It scrolls inside Main. */}
+          <div
+            ref={list}
+            role="rowgroup"
+            onScroll={() => setRowMenu(null)}
+            className="scrollbar-fyp min-h-0 flex-1 overflow-y-auto pr-[3px] [scrollbar-gutter:stable]"
+          >
+          {rows.map((entry) => {
+            const key = keyOf(entry)
+            const isSelected = selected.has(key)
+            return (
+              // Only the name opens a folder or shows a file's details; the row
+              // itself is not clickable (Wir, 2026-10-16).
+              <div
+                key={key}
+                role="row"
+                aria-selected={isSelected}
+                // A selected row only shows the checked box (Seann, 261:1853).
+                className={`${columns} relative border-b border-border py-[8px]`}
+              >
+                <span role="cell" className="flex h-[20px] items-center">
+                  <button
+                    type="button"
+                    className={`${checkboxHit} h-[36px]`}
+                    aria-label={`Select ${entry.name}`}
+                    aria-pressed={isSelected}
+                    onClick={() => toggle(key)}
+                  >
+                    <Icon name={isSelected ? 'checked' : 'checkbox'} className={checkboxIcon} />
+                  </button>
+                </span>
+                {entry.kind === 'file' && (
+                  // Centered in the 24 gap below 1024 (rows are taller on phones).
+                  <Dot
+                    className={`pointer-events-none absolute top-1/2 left-[36.5px] -translate-y-1/2 lg:top-[15px] lg:left-[48px] lg:translate-y-0 ${dotColor[entry.protection]}`}
+                  />
+                )}
+                <span role="cell" className="flex min-w-0 items-center gap-[25px]">
+                  <span className="flex size-[20px] shrink-0 items-center justify-center text-primary">
+                    <Icon name={iconFor(entry)} />
+                  </span>
+                  <span className="flex min-w-0 flex-col">
+                    <button type="button" onClick={() => clickRow(entry)} className="min-w-0 truncate text-left text-fyp-body text-primary hover:underline">
+                      {entry.name}
+                    </button>
+                    {/* Phones: size and date under the name instead of their columns. */}
+                    <span className="whitespace-pre text-fyp-secondary text-secondary md:hidden">
+                      {entry.kind === 'folder' ? 'Folder' : entry.size} · {entry.modified}
+                    </span>
+                  </span>
+                </span>
+                <span role="cell" className={`${wideOnly} text-fyp-secondary text-secondary`}>
+                  {entry.kind === 'folder' ? 'Folder' : entry.type}
+                </span>
+                <span role="cell" className={`${wideOnly} text-fyp-secondary text-secondary`}>
+                  {entry.kind === 'folder' ? '—' : entry.size}
+                </span>
+                <span role="cell" className={`${wideOnly} text-fyp-secondary whitespace-pre text-secondary`}>
+                  {entry.modified}
+                </span>
+                <span role="cell" className="flex h-[20px] items-center justify-end">
+                  <button
+                    type="button"
+                    className={`${menuHit} group`}
+                    aria-label={`Actions for ${entry.name}`}
+                    aria-haspopup="menu"
+                    aria-expanded={rowMenu?.entry === entry}
+                    onClick={(e) => openRowMenu(entry, e.currentTarget)}
+                  >
+                    {/* 22 × 22 FYP/Selected circle while the menu is open (275:1994), also on hover. */}
+                    <span
+                      className={`-mr-[9.5px] flex size-[22px] items-center justify-center rounded-full text-primary group-hover:bg-selected ${rowMenu?.entry === entry ? 'bg-selected' : ''}`}
+                    >
+                      <Icon name="kebab" />
+                    </span>
+                  </button>
+                </span>
+              </div>
+            )
+          })}
+        </div>
+        {rowMenu && (
+          <RowMenu
+            entry={rowMenu.entry}
+            top={rowMenu.top}
+            returnFocus={opener.current}
+            onClose={() => setRowMenu(null)}
+            onAction={(kind) => rowAction(kind, rowMenu.entry)}
+          />
+        )}
+        {sortMenu && (
+          <SortMenu
+            sortBy={sortBy}
+            newFirst={newFirst}
+            shown={shown}
+            returnFocus={opener.current}
+            onClose={() => setSortMenu(false)}
+            onSortBy={setSortBy}
+            onNewFirst={setNewFirst}
+            onToggleShown={toggleShown}
+          />
+        )}
+        </div>
+        </>
+        )}
+      </div>
+
+      {dialog?.kind === 'new-folder' && <NewFolderDialog path={folder} onClose={closeDialog} returnFocus={opener.current} />}
+      {dialog?.kind === 'rename' && <RenameDialog entry={dialog.entry} onClose={closeDialog} returnFocus={opener.current} />}
+      {dialog?.kind === 'move' && <MoveDialog entry={dialog.entry} onClose={closeDialog} returnFocus={opener.current} />}
+      {dialog?.kind === 'delete' && <DeleteDialog entry={dialog.entry} onClose={closeDialog} returnFocus={opener.current} />}
+      {dialog?.kind === 'download' && (
+        <DownloadDialog items={dialog.items} onClose={() => setDialog(null)} returnFocus={opener.current} />
+      )}
+      {uploadOpen && (
+        <UploadDialog path={folder} user={user.username} onClose={() => setUploadOpen(false)} returnFocus={opener.current} />
+      )}
+
+      {/* Summary and legend at the bottom of Main (278:2891): 44 high, padding
+          13 / 0, gap 20. With the Dashboard's Unprotected filter, the chip and
+          counts take its place (no Seann frame yet). FILES / VERSIONS has none (328:3). */}
+      {!versionsFile && (
+        <section className="flex flex-wrap items-center gap-x-[20px] gap-y-[8px] py-[13px] text-fyp-secondary text-secondary">
           {unprotectedOnly ? (
             <>
-              <span className="flex items-center gap-[10px] rounded-[2px] bg-selected px-[10px] py-[8px] text-primary">
+              <span className="-my-[8px] flex items-center gap-[10px] rounded-[2px] bg-selected px-[10px] py-[8px] text-primary">
                 <Dot className="bg-symbol-1" />
                 Unprotected
-                <button type="button" aria-label="Clear Unprotected filter" onClick={() => setUnprotectedOnly(false)}>
+                <button type="button" aria-label="Clear Unprotected filter" className="hover-dim" onClick={() => setUnprotectedOnly(false)}>
                   ×
                 </button>
               </span>
@@ -272,203 +580,122 @@ export function Files({ user, unprotectedOnly: initialFilter, onLogout, onNaviga
             </>
           )}
         </section>
-
-        {/* File list; it scrolls inside Main when it is taller than the window. */}
-        <div className="relative flex min-h-0 flex-1 flex-col">
-        <div
-          ref={list}
-          role="table"
-          aria-label="Files"
-          onScroll={() => setRowMenu(null)}
-          className="scrollbar-fyp relative min-h-0 flex-1 overflow-y-auto"
-        >
-          <div role="row" className={`${columns} sticky top-0 border-b border-border bg-background py-[15px] text-fyp-secondary text-primary`}>
-            <span role="columnheader" className="flex h-[20px] items-center">
-              <button
-                type="button"
-                className={`${checkboxHit} h-[50px]`}
-                aria-label={allChecked ? 'Clear selection' : 'Select all'}
-                onClick={() => setSelected(allChecked ? new Set() : new Set(rows.map(keyOf)))}
-              >
-                <Icon name={allChecked ? 'checked' : 'checkbox'} className="text-primary" />
-              </button>
-            </span>
-            <span role="columnheader" className="flex items-center gap-[10px]">
-              NAME <Icon name="caret" />
-            </span>
-            <span role="columnheader">TYPE</span>
-            <span role="columnheader">SIZE</span>
-            <span role="columnheader" className="flex items-center gap-[10px]">
-              MODIFIED <Icon name="caret" />
-            </span>
-            <span role="columnheader" />
-          </div>
-          {rows.map((entry) => {
-            const key = keyOf(entry)
-            const isSelected = selected.has(key)
-            return (
-              <div
-                key={key}
-                role="row"
-                aria-selected={isSelected}
-                onClick={() => clickRow(entry)}
-                className={`${columns} relative cursor-pointer border-b border-border py-[8px] ${isSelected ? 'bg-selected' : ''}`}
-              >
-                <span role="cell" className="flex h-[20px] items-center">
-                  <button
-                    type="button"
-                    className={`${checkboxHit} h-[36px]`}
-                    aria-label={`Select ${entry.name}`}
-                    aria-pressed={isSelected}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      toggle(key)
-                    }}
-                  >
-                    <Icon name={isSelected ? 'checked' : 'checkbox'} className="text-primary" />
-                  </button>
-                </span>
-                {entry.kind === 'file' && (
-                  <Dot className={`pointer-events-none absolute top-[15px] left-[48px] ${dotColor[entry.protection]}`} />
-                )}
-                <span role="cell" className="flex min-w-0 items-center gap-[25px]">
-                  <span className="flex size-[20px] shrink-0 items-center justify-center text-primary">
-                    <Icon name={iconFor(entry)} />
-                  </span>
-                  <span className="truncate text-fyp-body text-primary">{entry.name}</span>
-                </span>
-                <span role="cell" className="text-fyp-secondary text-secondary">
-                  {entry.kind === 'folder' ? 'Folder' : entry.type}
-                </span>
-                <span role="cell" className="text-fyp-secondary text-secondary">
-                  {entry.kind === 'folder' ? '—' : entry.size}
-                </span>
-                <span role="cell" className="text-fyp-secondary whitespace-pre text-secondary">
-                  {entry.modified}
-                </span>
-                <span role="cell" className="flex h-[20px] items-center justify-end">
-                  <button
-                    type="button"
-                    className={menuHit}
-                    aria-label={`Actions for ${entry.name}`}
-                    aria-haspopup="menu"
-                    aria-expanded={rowMenu?.entry === entry}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      openRowMenu(entry, e.currentTarget)
-                    }}
-                  >
-                    <Icon name="kebab" className="text-primary" />
-                  </button>
-                </span>
-              </div>
-            )
-          })}
-        </div>
-        {rowMenu && (
-          <RowMenu
-            entry={rowMenu.entry}
-            top={rowMenu.top}
-            returnFocus={opener.current}
-            onClose={() => setRowMenu(null)}
-            onAction={(kind) => rowAction(kind, rowMenu.entry)}
-          />
-        )}
-        </div>
-      </div>
-
-      {dialog?.kind === 'new-folder' && <NewFolderDialog path={folder} onClose={closeDialog} returnFocus={opener.current} />}
-      {dialog?.kind === 'rename' && <RenameDialog entry={dialog.entry} onClose={closeDialog} returnFocus={opener.current} />}
-      {dialog?.kind === 'move' && <MoveDialog entry={dialog.entry} onClose={closeDialog} returnFocus={opener.current} />}
-      {dialog?.kind === 'delete' && <DeleteDialog entry={dialog.entry} onClose={closeDialog} returnFocus={opener.current} />}
-      {dialog?.kind === 'download' && (
-        <DownloadDialog items={dialog.items} onClose={() => setDialog(null)} returnFocus={opener.current} />
       )}
-      {uploadOpen && (
-        <UploadDialog path={folder} user={user.username} onClose={() => setUploadOpen(false)} returnFocus={opener.current} />
-      )}
-
-      <p className="flex gap-[26px] text-fyp-secondary text-secondary">
-        <span>{plural(rows.length, 'item')}</span>
-        {selected.size > 0 && <span>{selected.size} selected</span>}
-      </p>
     </Shell>
   )
 }
 
-// Popup menu: FYP/Background, 1px FYP/Border, under its button. Closes on
-// Escape or a click outside. Frames: New menu 179:1008, row menu 188:12332.
-function Menu({
-  onClose,
-  className,
-  style,
+// NAME / MODIFIED header: the caret points down for "New to old" and up for
+// "Old to new" on the column that is sorted.
+function SortHeader({
   label,
-  returnFocus,
-  children,
+  className = 'flex',
+  active,
+  newFirst,
+  onClick,
 }: {
-  onClose: () => void
-  className: string
-  style?: CSSProperties
-  label?: string
-  returnFocus?: HTMLElement | null // the button that opened the menu
-  children: ReactNode
+  label: string
+  className?: string
+  active: boolean
+  newFirst: boolean
+  onClick: () => void
 }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('[role=menuitem]:not(:disabled)')?.focus()
-  }, [])
+  const ascending = label === 'NAME' ? newFirst : !newFirst
   return (
-    <>
-      <div className="fixed inset-0 z-10" onClick={onClose} />
-      <div
-        ref={ref}
-        role="menu"
-        aria-label={label}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape') return
-          onClose()
-          returnFocus?.focus()
-        }}
-        style={style}
-        className={`absolute z-20 flex flex-col border border-border bg-background ${className}`}
-      >
-        {children}
-      </div>
-    </>
+    <span role="columnheader" aria-sort={active ? (ascending ? 'ascending' : 'descending') : undefined} className={className}>
+      <button type="button" onClick={onClick} className="hover-link flex items-center gap-[10px]">
+        {label}
+        <Icon name="caret" className={active && !newFirst ? 'rotate-180' : undefined} />
+      </button>
+    </span>
   )
 }
 
-function MenuItem({
-  icon,
-  className = '',
-  danger = false,
-  disabled,
+// Sort menu (280:3363): 196 wide, padding 12 / 16, 3 under the SORT button and
+// 6 in from its right edge. Rows 32 high; group labels in raw Space Grotesk
+// 10 / 400 (no FYP style), with a 1px FYP/Border line above the 2nd and 3rd.
+// The menu stays open so several choices can be made; Escape or a click
+// outside closes it.
+function SortMenu({
+  sortBy,
+  newFirst,
+  shown,
+  returnFocus,
+  onClose,
+  onSortBy,
+  onNewFirst,
+  onToggleShown,
+}: {
+  sortBy: SortKey
+  newFirst: boolean
+  shown: Set<Protection>
+  returnFocus: HTMLElement | null
+  onClose: () => void
+  onSortBy: (key: SortKey) => void
+  onNewFirst: (newFirst: boolean) => void
+  onToggleShown: (key: Protection) => void
+}) {
+  const label = 'flex h-[32px] items-center font-sans text-[10px] leading-[13px] font-normal text-primary'
+  return (
+    <Menu onClose={onClose} returnFocus={returnFocus} label="Sort" className="top-[38px] right-[7px] w-[196px] px-[16px] py-[12px] shadow-menu">
+      {/* Figma labels both of the first two groups "Sort by". */}
+      <span className={label}>Sort by</span>
+      {sortKeys.map(({ key, label }) => (
+        <SortItem key={key} role="menuitemradio" checked={sortBy === key} onClick={() => onSortBy(key)}>
+          {label}
+        </SortItem>
+      ))}
+      <span className={`${label} border-t border-border`}>Sort by</span>
+      <SortItem role="menuitemradio" checked={newFirst} onClick={() => onNewFirst(true)}>
+        New to old
+      </SortItem>
+      <SortItem role="menuitemradio" checked={!newFirst} onClick={() => onNewFirst(false)}>
+        Old to new
+      </SortItem>
+      <span className={`${label} border-t border-border`}>Protection</span>
+      {protectionFilters.map(({ key, label, dot }) => (
+        <SortItem key={key} role="menuitemcheckbox" checked={shown.has(key)} onClick={() => onToggleShown(key)}>
+          <Dot className={dot} />
+          {label}
+        </SortItem>
+      ))}
+    </Menu>
+  )
+}
+
+// A 20 × 20 box with the check when chosen, gap 10, then the label.
+function SortItem({
+  role,
+  checked,
   onClick,
   children,
 }: {
-  icon: ReactNode
-  className?: string
-  danger?: boolean
-  disabled?: boolean
+  role: 'menuitemradio' | 'menuitemcheckbox'
+  checked: boolean
   onClick: () => void
   children: ReactNode
 }) {
   return (
     <button
       type="button"
-      role="menuitem"
-      disabled={disabled}
+      role={role}
+      aria-checked={checked}
       onClick={onClick}
-      className={`flex items-center gap-[10px] text-left text-fyp-secondary disabled:opacity-45 ${danger ? 'text-symbol-1' : 'text-primary'} ${className}`}
+      className="hover-fill flex h-[32px] shrink-0 items-center gap-[10px] text-left text-fyp-secondary text-primary outline-none focus-visible:bg-selected"
     >
-      <span className="flex size-[15px] shrink-0 items-center justify-center">{icon}</span>
+      <span className="flex size-[20px] shrink-0 items-center justify-center">{checked && <Icon name="check" />}</span>
       {children}
     </button>
   )
 }
 
-// Row "⋮" menu (188:12332): 196 wide, padding 12 / 16, under the row and 8
-// from its right edge. Folders get the same items (Bertrand, 2026-10-15).
+// Row "⋮" menu, Seann's fixed version (Main Page 275:1885, 2026-10-16): 196
+// wide, padding 12 / 16, drop shadow, level with the "⋮" circle and 11.7 to
+// its left. Items 32 high, padding 0 / 5, FYP/Selected on hover; Delete has a
+// line on top and the red trash without the square of the older 188:12348.
+// Folders get the same items (Bertrand, 2026-10-15).
+const rowItem = 'h-[32px] px-[5px] outline-none hover:bg-selected focus-visible:bg-selected disabled:hover:bg-transparent'
+
 function RowMenu({
   entry,
   top,
@@ -480,32 +707,39 @@ function RowMenu({
   top: number
   returnFocus: HTMLElement | null
   onClose: () => void
-  onAction: (kind: 'download' | 'rename' | 'move' | 'delete') => void
+  onAction: (kind: RowAction) => void
 }) {
   return (
-    <Menu onClose={onClose} returnFocus={returnFocus} style={{ top }} className="right-[8px] w-[196px] px-[16px] py-[12px]" label={`Actions for ${entry.name}`}>
-      <MenuItem className="h-[32px]" icon={<Icon name="download" />} onClick={() => onAction('download')}>
+    <Menu
+      onClose={onClose}
+      returnFocus={returnFocus}
+      style={{ top }}
+      className="right-[51.7px] w-[196px] px-[16px] py-[12px] shadow-menu"
+      label={`Actions for ${entry.name}`}
+    >
+      <MenuItem className={rowItem} icon={<Icon name="download" />} onClick={() => onAction('download')}>
         Download
       </MenuItem>
-      {/* The Versions screen is not built yet. */}
-      <MenuItem className="h-[32px]" icon={<Icon name="versions" className="size-[15px]" />} disabled onClick={() => {}}>
+      {/* Opens FILES / VERSIONS. Folders have no versions. */}
+      <MenuItem
+        className={rowItem}
+        icon={<Icon name="versions" className="h-[15px] w-[14.93px]" />}
+        disabled={entry.kind === 'folder'}
+        onClick={() => onAction('versions')}
+      >
         View Versions
       </MenuItem>
-      <MenuItem className="h-[32px]" icon={<Icon name="rename" />} onClick={() => onAction('rename')}>
+      <MenuItem className={rowItem} icon={<Icon name="rename" />} onClick={() => onAction('rename')}>
         Rename
       </MenuItem>
-      <MenuItem className="h-[32px]" icon={<Icon name="move" />} onClick={() => onAction('move')}>
+      <MenuItem className={rowItem} icon={<Icon name="move" />} onClick={() => onAction('move')}>
         Move
       </MenuItem>
       <MenuItem
-        className="h-[40px] border-t border-border"
+        className={`${rowItem} border-t border-border`}
         danger
-        icon={
-          // Figma draws the trash on a FYP/Symbol_1 square (188:12348).
-          <span className="flex size-[15px] bg-symbol-1 text-primary">
-            <Icon name="trash" />
-          </span>
-        }
+        // The 11.25 × 12.5 trash without the empty space of its 15 × 15 box (275:2183).
+        icon={<Icon name="trash" className="-mx-[1.875px] -my-[1.25px]" />}
         onClick={() => onAction('delete')}
       >
         Delete
@@ -516,7 +750,7 @@ function RowMenu({
 
 function SearchBox({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
-    <label className="flex h-[36px] w-[641.2px] items-center gap-[14.2px] rounded-[2px] border border-border px-[10px] focus-within:outline-2 focus-within:outline-symbol-2">
+    <label className="flex h-[36px] w-full items-center gap-[15px] rounded-[2px] lg:w-[641px] border border-border px-[10px] focus-within:outline-2 focus-within:outline-symbol-2">
       <Icon name="search" className="text-primary" />
       <input
         type="search"
@@ -537,7 +771,7 @@ function NavButton({ icon, label, disabled, onClick }: { icon: IconName; label: 
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="relative size-[24px] border border-nav-line text-nav-ink disabled:opacity-30"
+      className="hover-fill relative size-[24px] border border-nav-line text-nav-ink disabled:opacity-30"
     >
       <Icon name={icon} className="absolute -inset-px" />
     </button>
@@ -560,7 +794,12 @@ function Legend({ className, children }: { className: string; children: ReactNod
 function DetailsPanel({ file, onClose }: { file: FileEntry; onClose: () => void }) {
   const section = 'flex flex-col gap-[5px] border-b border-border pb-[15px]'
   return (
-    <aside aria-label="Details" className="flex w-[296px] shrink-0 flex-col gap-[10px] overflow-y-auto px-[25px] py-[15px]">
+    // 293 wide, padding 15 / 23.5 (Seann, 278:2902).
+    // Below 1024 it covers the screen, above the bottom nav; "×" closes it.
+    <aside
+      aria-label="Details"
+      className="fixed inset-0 z-40 flex w-full flex-col gap-[10px] overflow-y-auto bg-background px-[16px] py-[15px] lg:static lg:z-auto lg:w-[293px] lg:shrink-0 lg:px-[23.5px]"
+    >
       <div className="flex justify-between border-b border-border pb-[15px]">
         <div className="flex min-w-0 flex-col gap-[5px]">
           <span className="flex size-[32px] items-center justify-center text-symbol-1">
@@ -570,7 +809,7 @@ function DetailsPanel({ file, onClose }: { file: FileEntry; onClose: () => void 
           <h2 className="truncate text-fyp-file-name text-primary">{file.name}</h2>
           <span className="text-fyp-secondary text-secondary">{file.type} File</span>
         </div>
-        <button type="button" aria-label="Close details" onClick={onClose} className="self-start text-fyp-body text-primary">
+        <button type="button" aria-label="Close details" onClick={onClose} className="hover-dim self-start text-fyp-body text-primary">
           ×
         </button>
       </div>
@@ -582,7 +821,7 @@ function DetailsPanel({ file, onClose }: { file: FileEntry; onClose: () => void 
         </Field>
         <Field label="UPLOADED BY">{file.uploadedBy}</Field>
         <Field label="VERSION" mono>
-          {file.version}
+          {versionLabel(currentVersion(file).number)}
         </Field>
       </dl>
       <dl className={section}>
