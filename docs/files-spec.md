@@ -439,8 +439,10 @@ as above, zoomed by min(height / 1024, width / 1440).
   none) left of the logo opens the same sidebar as a 260-wide drawer from the
   left over FYP/Primary at 60%, with the library "×" at 16,16. "×", Escape, a
   tap outside, or choosing a screen closes it (Bertrand, 2026-10-29; this
-  replaced a bottom nav). The top bar wraps: burger, logo (115 × 28), upload
-  icon and user on one row, the search box full width under them. Main has
+  replaced a bottom nav). The top bar is one row: burger, logo (115 × 28),
+  upload icon and user; it sticks to the top of the window while the page
+  scrolls (Bertrand, 2026-10-29). On Files the search box is a full-width row
+  under it that scrolls away with the page. Main has
   16 padding. The footer stacks its two groups. The Details panel covers the
   screen ("×" closes it), and View Versions does not open it there. The
   upload tray is full width at the bottom. Dialogs keep 16 from the

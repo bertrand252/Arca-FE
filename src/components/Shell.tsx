@@ -72,6 +72,9 @@ export function Shell({
           />
         )}
         <TopBar user={user} onLogout={onLogout} onUpload={onUpload} onMenu={() => setMenuOpen(true)} search={search} />
+        {/* Below 1024 the search box is its own row under the top bar and scrolls
+            away with the page; only the top bar stays (Bertrand, 2026-10-29). */}
+        {search && <div className="border-b border-border px-[16px] py-[12px] lg:hidden">{search}</div>}
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <main
             className={`flex min-h-0 min-w-0 flex-1 flex-col px-[16px] py-[16px] lg:px-[35px] ${padY} ${fit ? 'lg:overflow-y-auto' : ''} ${mainLine ? 'lg:border-r lg:border-border' : ''}`}
@@ -180,15 +183,16 @@ function TopBar({
   search?: ReactNode
 }) {
   return (
-    // Below 1024: the burger and logo on the left, and the search box on its own row under them.
-    <header className="flex flex-wrap items-center justify-between gap-y-[12px] border-b border-border px-[16px] py-[12px] lg:flex-nowrap lg:px-[33px] lg:py-0">
+    // Below 1024: burger and logo on the left, and the bar sticks to the top of
+    // the window while the page scrolls (the search row is in Shell, under it).
+    <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-background px-[16px] py-[12px] lg:static lg:z-auto lg:px-[33px] lg:py-0">
       <div className="flex items-center gap-[16px] lg:hidden">
         <button type="button" aria-label="Open menu" onClick={onMenu} className="hover-dim flex size-[24px] items-center justify-center text-primary">
           <Icon name="menu" />
         </button>
         <ArcaSidebarLogo className="h-[28px] w-[115px] text-primary" />
       </div>
-      {search ? <div className="order-last w-full lg:order-none lg:w-auto">{search}</div> : <span className="hidden lg:block" />}
+      {search ? <div className="hidden lg:block">{search}</div> : <span className="hidden lg:block" />}
       {/* Upload icon 15 × 19, 25 before the user name (Seann's Files frames, back on 2026-10-29). */}
       <div className="relative flex items-center gap-[25px] text-primary">
         <button type="button" aria-label="Upload files" onClick={onUpload} className="hover-dim flex">
