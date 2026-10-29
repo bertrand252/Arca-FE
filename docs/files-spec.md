@@ -411,8 +411,11 @@ Decisions (Bertrand, 2026-10-29):
 
 ### Clicking and hover (Wir, 2026-10-16)
 
-- **Only the name** opens a folder or shows a file's Details; the rest of the
-  row is not clickable. The checkbox and "⋮" keep their larger click areas.
+- **The NAME column** (icon, name, and the empty space up to TYPE, the full
+  row height) opens a folder or shows a file's Details; while it is hovered
+  the whole row turns FYP/Selected and the name is underlined (Bertrand,
+  2026-10-30). TYPE, SIZE and MODIFIED are not clickable (Wir: not the whole
+  row, 2026-10-16). The checkbox and "⋮" keep their larger click areas.
 - **Hover on everything clickable.** Figma only draws the menu item fill,
   the "⋮" circle, and the toolbar button fill; the rest is ours (Bertrand
   approved our version, 2026-10-29)

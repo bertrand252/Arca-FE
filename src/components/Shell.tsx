@@ -71,7 +71,14 @@ export function Shell({
             }}
           />
         )}
-        <TopBar user={user} onLogout={onLogout} onUpload={onUpload} onMenu={() => setMenuOpen(true)} search={search} />
+        <TopBar
+          user={user}
+          onLogout={onLogout}
+          onUpload={onUpload}
+          onMenu={() => setMenuOpen(true)}
+          onNavigate={onNavigate}
+          search={search}
+        />
         {/* Below 1024 the search box is its own row under the top bar and scrolls
             away with the page; only the top bar stays (Bertrand, 2026-10-29). */}
         {search && <div className="border-b border-border px-[16px] py-[12px] lg:hidden">{search}</div>}
@@ -127,16 +134,44 @@ function SidebarDrawer({
   )
 }
 
+// The Arca logo goes back to the Dashboard (Bertrand, 2026-10-29).
+// ponytail: href="#" and App state instead of a router, like the nav items.
+function HomeLink({
+  onNavigate,
+  className,
+  children,
+}: {
+  onNavigate: (screen: Screen) => void
+  className: string
+  children: ReactNode
+}) {
+  return (
+    <a
+      href="#"
+      aria-label="Arca, go to the Dashboard"
+      onClick={(e) => {
+        e.preventDefault()
+        onNavigate('home')
+      }}
+      className={`hover-dim ${className}`}
+    >
+      {children}
+    </a>
+  )
+}
+
 function Sidebar({ active, onNavigate, drawer = false }: { active: Screen; onNavigate: (screen: Screen) => void; drawer?: boolean }) {
   return (
     <aside
       className={`row-span-2 flex-col gap-[30px] border-r border-primary pt-[30px] pl-[30px] ${drawer ? 'flex flex-1' : 'hidden lg:flex'}`}
     >
       <div className="w-[199px] border-b border-border pb-[5px]">
-        <ArcaSidebarLogo className="block h-[37px] w-[152px] text-primary" />
-        <p className="w-[152px] font-mono text-[11px] leading-[normal] font-normal text-primary uppercase">
-          Private digital archive
-        </p>
+        <HomeLink onNavigate={onNavigate} className="block w-[152px]">
+          <ArcaSidebarLogo className="block h-[37px] w-[152px] text-primary" />
+          <p className="w-[152px] font-mono text-[11px] leading-[normal] font-normal text-primary uppercase">
+            Private digital archive
+          </p>
+        </HomeLink>
       </div>
       <nav>
         <ul className="flex flex-col gap-[30px]">
@@ -174,12 +209,14 @@ function TopBar({
   onLogout,
   onUpload,
   onMenu,
+  onNavigate,
   search,
 }: {
   user: User
   onLogout: () => void
   onUpload: () => void
   onMenu: () => void
+  onNavigate: (screen: Screen) => void
   search?: ReactNode
 }) {
   return (
@@ -190,7 +227,9 @@ function TopBar({
         <button type="button" aria-label="Open menu" onClick={onMenu} className="hover-dim flex size-[24px] items-center justify-center text-primary">
           <Icon name="menu" />
         </button>
-        <ArcaSidebarLogo className="h-[28px] w-[115px] text-primary" />
+        <HomeLink onNavigate={onNavigate} className="flex">
+          <ArcaSidebarLogo className="h-[28px] w-[115px] text-primary" />
+        </HomeLink>
       </div>
       {search ? <div className="hidden lg:block">{search}</div> : <span className="hidden lg:block" />}
       {/* Upload icon 15 × 19, 25 before the user name (Seann's Files frames, back on 2026-10-29). */}

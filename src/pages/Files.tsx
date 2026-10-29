@@ -448,14 +448,17 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
             const key = keyOf(entry)
             const isSelected = selected.has(key)
             return (
-              // Only the name opens a folder or shows a file's details; the row
-              // itself is not clickable (Wir, 2026-10-16).
+              // The whole NAME column (icon, name, and the empty space up to TYPE)
+              // opens a folder or shows a file's details, and the row turns
+              // FYP/Selected while it is hovered (Bertrand, 2026-10-30). The
+              // checkbox, TYPE / SIZE / MODIFIED and "⋮" stay outside it, as Wir
+              // asked on 2026-10-16.
               <div
                 key={key}
                 role="row"
                 aria-selected={isSelected}
                 // A selected row only shows the checked box (Seann, 261:1853).
-                className={`${columns} relative border-b border-border py-[8px]`}
+                className={`${columns} relative border-b border-border py-[8px] [@media(hover:hover)]:has-[[data-open]:hover]:bg-selected`}
               >
                 <span role="cell" className="flex h-[20px] items-center">
                   <button
@@ -474,19 +477,25 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                     className={`pointer-events-none absolute top-1/2 left-[36.5px] -translate-y-1/2 lg:top-[15px] lg:left-[48px] lg:translate-y-0 ${dotColor[entry.protection]}`}
                   />
                 )}
-                <span role="cell" className="flex min-w-0 items-center gap-[25px]">
-                  <span className="flex size-[20px] shrink-0 items-center justify-center text-primary">
-                    <Icon name={iconFor(entry)} />
-                  </span>
-                  <span className="flex min-w-0 flex-col">
-                    <button type="button" onClick={() => clickRow(entry)} className="min-w-0 truncate text-left text-fyp-body text-primary hover:underline">
-                      {entry.name}
-                    </button>
-                    {/* Phones: size and date under the name instead of their columns. */}
-                    <span className="whitespace-pre text-fyp-secondary text-secondary md:hidden">
-                      {entry.kind === 'folder' ? 'Folder' : entry.size} · {entry.modified}
+                <span role="cell" className="flex min-w-0">
+                  {/* The full row height: -8 / +8 over the row's padding. */}
+                  <button
+                    type="button"
+                    data-open
+                    onClick={() => clickRow(entry)}
+                    className="group/name -my-[8px] flex w-full min-w-0 items-center gap-[25px] py-[8px] text-left"
+                  >
+                    <span className="flex size-[20px] shrink-0 items-center justify-center text-primary">
+                      <Icon name={iconFor(entry)} />
                     </span>
-                  </span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate text-fyp-body text-primary group-hover/name:underline">{entry.name}</span>
+                      {/* Phones: size and date under the name instead of their columns. */}
+                      <span className="whitespace-pre text-fyp-secondary text-secondary md:hidden">
+                        {entry.kind === 'folder' ? 'Folder' : entry.size} · {entry.modified}
+                      </span>
+                    </span>
+                  </button>
                 </span>
                 <span role="cell" className={`${wideOnly} text-fyp-secondary text-secondary`}>
                   {entry.kind === 'folder' ? 'Folder' : entry.type}
