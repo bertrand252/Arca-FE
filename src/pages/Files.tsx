@@ -226,7 +226,15 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
       user={user}
       uptime={dashboard.statusUptime}
       onLogout={onLogout}
-      onNavigate={onNavigate}
+      onNavigate={(screen) => {
+        // 02 FILES on FILES / VERSIONS goes back to the file list; App sees no
+        // screen change there, so the sub-page has to close here.
+        if (screen === 'files' && versionsFile) {
+          setVersionsKey(null)
+          setDetailsKey(null)
+        }
+        onNavigate(screen)
+      }}
       onUpload={() => setUploadOpen(true)}
       padY="lg:py-[22px]"
       fit
