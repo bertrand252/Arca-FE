@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { openDownload, versionDownloadUrl } from '../api'
 import { Icon } from '../components/icons'
 import { Menu } from '../components/Menu'
 import { currentVersion, versionLabel, type FileEntry, type Version } from '../mocks/files'
@@ -127,8 +128,13 @@ export function VersionsView({ file }: { file: FileEntry }) {
             <VersionMenuItem icon="eye" onClick={() => act('view', menu.version)}>
               View
             </VersionMenuItem>
-            {/* The current version cannot be restored onto itself. */}
-            <VersionMenuItem icon="restore" disabled={menu.version === current} onClick={() => act('restore', menu.version)}>
+            {/* The current version cannot be restored onto itself. The API has no
+                rollback endpoint yet (docs/api.md, gap 5), so API files cannot restore. */}
+            <VersionMenuItem
+              icon="restore"
+              disabled={menu.version === current || file.id !== undefined}
+              onClick={() => act('restore', menu.version)}
+            >
               Restore
             </VersionMenuItem>
             <VersionMenuItem icon="download" onClick={() => act('download', menu.version)}>
@@ -144,6 +150,11 @@ export function VersionsView({ file }: { file: FileEntry }) {
       {dialog?.kind === 'download' && (
         <DownloadDialog
           items={[{ ...file, size: dialog.version.size }]}
+          onDownload={
+            file.id !== undefined && dialog.version.id !== undefined
+              ? async () => openDownload(versionDownloadUrl(file.id!, dialog.version.id!))
+              : undefined
+          }
           onClose={() => setDialog(null)}
           returnFocus={opener.current}
         />

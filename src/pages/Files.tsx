@@ -1,11 +1,23 @@
-import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Menu, MenuItem } from '../components/Menu'
 import { Shell, type Screen } from '../components/Shell'
 import { Icon, type IconName } from '../components/icons'
-import type { User } from '../api'
+import {
+  downloadZip,
+  fileDownloadUrl,
+  getFile,
+  getQuota,
+  getVersions,
+  listFiles,
+  listFolder,
+  openDownload,
+  USE_MOCKS,
+  type User,
+} from '../api'
 import { dashboard } from '../mocks/dashboard'
 import {
   currentVersion,
+  formatBytes,
   formatStorage,
   getState,
   parseDate,
@@ -18,6 +30,7 @@ import {
   type Entry,
   type FileEntry,
   type Protection,
+  type Version,
 } from '../mocks/files'
 import { VersionsView } from './FileVersions'
 import {
@@ -104,8 +117,67 @@ type FilesProps = {
   onNavigate: (screen: Screen) => void
 }
 
+// The API's order for files: name / date sorting runs on the backend; Type and
+// Size sort the loaded folder in the frontend (null here).
+function apiOrdering(sortBy: SortKey, newFirst: boolean) {
+  if (sortBy === 'name') return newFirst ? 'name' : '-name'
+  if (sortBy === 'modified') return newFirst ? '-modified_at' : 'modified_at'
+  return null
+}
+
+// Files screen data from the API (VITE_USE_MOCKS=false); does nothing on mocks.
+// Folders are opened by path in the screen, so the IDs seen in breadcrumbs and
+// folder rows are kept by path ("Documents/University" → 5; "" is root).
+function useApiListing(folder: string[], query: string, unprotectedOnly: boolean, ordering: string | null) {
+  const ids = useRef(new Map<string, number | null>([['', null]]))
+  const [entries, setEntries] = useState<Entry[] | null>(null) // null until the first answer
+  const [error, setError] = useState<string | null>(null)
+  const [quota, setQuota] = useState<{ used: number; limit: number } | null | undefined>(undefined) // null: no quota set
+  const [tick, setTick] = useState(0) // Refresh
+
+  useEffect(() => {
+    if (USE_MOCKS) return
+    let stale = false
+    const search = query.trim()
+    const timer = setTimeout(async () => {
+      try {
+        const folderId = ids.current.get(folder.join('/')) ?? null
+        const files = (unprotected: boolean) =>
+          listFiles({ folderId, search, ordering: ordering ?? 'name', unprotected })
+        let next: Entry[]
+        if (search) next = await files(unprotectedOnly) // every folder, files only
+        else {
+          const listing = await listFolder(folderId)
+          listing.breadcrumbs.slice(1).forEach((b, i, all) => ids.current.set(all.slice(0, i + 1).map((c) => c.name).join('/'), b.id))
+          for (const e of listing.entries) if (e.kind === 'folder') ids.current.set([...e.path, e.name].join('/'), e.id!)
+          next = listing.entries
+          // /api/folders/ is always by name A to Z and has no filter.
+          if (unprotectedOnly || (ordering && ordering !== 'name'))
+            next = [...next.filter((e) => e.kind === 'folder'), ...(await files(unprotectedOnly))]
+        }
+        if (!stale) {
+          setEntries(next)
+          setError(null)
+        }
+      } catch (e) {
+        if (!stale) setError(e instanceof Error ? e.message : 'Could not load this folder.')
+      }
+    }, search ? 250 : 0) // wait for typing to pause
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [folder, query, unprotectedOnly, ordering, tick])
+
+  useEffect(() => {
+    if (!USE_MOCKS) getQuota().then(setQuota, () => setQuota(undefined))
+  }, [tick])
+
+  return { entries, error, quota, tick, refresh: () => setTick((t) => t + 1) }
+}
+
 export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLogout, onNavigate }: FilesProps) {
-  const [folder, setFolder] = useState(startFolder)
+  const [folder, setFolder] = useState(USE_MOCKS ? startFolder : [])
   const [back, setBack] = useState<string[][]>([])
   const [forward, setForward] = useState<string[][]>([])
   const [unprotectedOnly, setUnprotectedOnly] = useState(initialFilter)
@@ -126,21 +198,71 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   const opener = useRef<HTMLElement | null>(null)
   const list = useRef<HTMLDivElement>(null)
 
-  const { entries } = useSyncExternalStore(subscribe, getState)
+  const store = useSyncExternalStore(subscribe, getState)
+  const ordering = apiOrdering(sortBy, newFirst)
+  const remote = useApiListing(folder, query, unprotectedOnly, ordering)
+  const entries = USE_MOCKS ? store.entries : (remote.entries ?? [])
   const allFiles = entries.filter((e): e is FileEntry => e.kind === 'file')
-  const details = allFiles.find((f) => keyOf(f) === detailsKey) ?? null
-  const versionsFile = allFiles.find((f) => keyOf(f) === versionsKey) ?? null
+  const detailsEntry = allFiles.find((f) => keyOf(f) === detailsKey) ?? null
+  const versionsEntry = allFiles.find((f) => keyOf(f) === versionsKey) ?? null
+
+  // API: the Details panel and FILES / VERSIONS load their own data.
+  const [apiDetails, setApiDetails] = useState<FileEntry | null>(null)
+  const [apiVersions, setApiVersions] = useState<{ id: number; versions: Version[] } | null>(null)
+  const detailsId = USE_MOCKS ? undefined : detailsEntry?.id
+  const versionsId = USE_MOCKS ? undefined : versionsEntry?.id
+  useEffect(() => {
+    if (detailsId === undefined) return
+    let stale = false
+    getFile(detailsId).then((file) => !stale && setApiDetails(file), () => !stale && setApiDetails(null))
+    return () => {
+      stale = true
+    }
+  }, [detailsId, remote.tick])
+  useEffect(() => {
+    if (versionsId === undefined || !versionsEntry) return
+    let stale = false
+    getVersions(versionsEntry).then((versions) => !stale && setApiVersions({ id: versionsId, versions }), () => {})
+    return () => {
+      stale = true
+    }
+  }, [versionsId, remote.tick]) // not versionsEntry: a new object every render
+  // While GET /api/files/{id}/ loads, the list entry fills the panel (uploader,
+  // version and SHA-256 show "—"), so the panel never unmounts and the list
+  // does not change width.
+  const details = USE_MOCKS ? detailsEntry : apiDetails && apiDetails.id === detailsId ? apiDetails : detailsEntry
+  const versionsFile = USE_MOCKS
+    ? versionsEntry
+    : versionsEntry && apiVersions && apiVersions.id === versionsId
+      ? { ...versionsEntry, versions: apiVersions.versions }
+      : null
+
   const order = (a: Entry, b: Entry) => (newFirst ? 1 : -1) * compare[sortBy](a, b)
-  const sorted = [...entries.filter((e) => e.kind === 'folder').sort(order), ...allFiles.sort(order)]
+  // API: files stay in the backend's name / date order.
+  const keepOrder = !USE_MOCKS && ordering !== null
+  const sorted = [...entries.filter((e) => e.kind === 'folder').sort(order), ...(keepOrder ? allFiles : allFiles.sort(order))]
+  // API answers are already for this folder, the search, or the Unprotected filter.
   const listed: Entry[] = unprotectedOnly
     ? sorted.filter((e) => e.kind === 'file' && e.protection !== 'protected')
-    : sorted.filter((e) => samePath(e.path, folder))
+    : USE_MOCKS
+      ? sorted.filter((e) => samePath(e.path, folder))
+      : sorted
   // The Protection filter shows matching files only, no folders (280:3079).
   const rows = listed.filter(
     (e) => e.name.toLowerCase().includes(query.trim().toLowerCase()) && (!shown.size || (e.kind === 'file' && shown.has(e.protection))),
   )
   const selectedEntries = rows.filter((e) => selected.has(keyOf(e)))
   const allChecked = rows.length > 0 && rows.every((e) => selected.has(keyOf(e)))
+  // The API cannot download folders yet (docs/api.md, gap 4): the toolbar's
+  // Download takes the checked files only, and hides when only folders are checked.
+  const downloadable = USE_MOCKS ? selectedEntries : selectedEntries.filter((e) => e.kind === 'file')
+
+  // One file: a plain link (streams to disk). Several: one ZIP.
+  async function download(items: Entry[]) {
+    const ids = items.map((e) => e.id!)
+    if (ids.length === 1) openDownload(fileDownloadUrl(ids[0]))
+    else await downloadZip(ids)
+  }
 
   function open(path: string[], from: 'go' | 'back' | 'forward' = 'go') {
     if (from === 'go') {
@@ -174,11 +296,23 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
     setShown(next)
   }
 
+  // Checkboxes drive Details (Bertrand, 2026-11-17; Seann's frames have no
+  // multi-select case): Details shows the file checked last that is still
+  // checked, and closes when no file is checked. A Set keeps insertion order,
+  // so its last file is the one checked last.
+  function select(next: Set<string>) {
+    setSelected(next)
+    const last = [...next].reverse().find((key) => allFiles.some((f) => keyOf(f) === key))
+    if (!last) setDetailsKey(null)
+    // Not opened below 1024 wide, where the panel would cover the list being ticked.
+    else if (detailsKey || matchMedia('(min-width: 1024px)').matches) setDetailsKey(last)
+  }
+
   function toggle(key: string) {
     const next = new Set(selected)
     if (next.has(key)) next.delete(key)
     else next.add(key)
-    setSelected(next)
+    select(next)
   }
 
   // Every dialog action changes the list, so selection and Details reset.
@@ -214,7 +348,20 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   }
 
   const single = selectedEntries.length === 1 ? selectedEntries[0] : null
-  const used = Math.round((storage.usedGb / storage.capacityGb) * 100)
+  // Storage bar: mocks in TB as drawn; the API's quota in bytes (GET /api/me/quota/).
+  const quota = remote.quota
+  const used = USE_MOCKS
+    ? Math.round((storage.usedGb / storage.capacityGb) * 100)
+    : quota
+      ? Math.round((quota.used / quota.limit) * 100)
+      : 0
+  const storageText = USE_MOCKS
+    ? `${formatStorage(storage.usedGb)} / ${formatStorage(storage.capacityGb)}`
+    : quota
+      ? `${formatBytes(quota.used)} / ${formatBytes(quota.limit)}`
+      : quota === null
+        ? 'No quota set'
+        : '—'
   const folders = listed.filter((e) => e.kind === 'folder').length
   const files = listed.length - folders
   const red = listed.filter((e) => e.kind === 'file' && e.protection === 'no-copy').length
@@ -226,15 +373,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
       user={user}
       uptime={dashboard.statusUptime}
       onLogout={onLogout}
-      onNavigate={(screen) => {
-        // 02 FILES on FILES / VERSIONS goes back to the file list; App sees no
-        // screen change there, so the sub-page has to close here.
-        if (screen === 'files' && versionsFile) {
-          setVersionsKey(null)
-          setDetailsKey(null)
-        }
-        onNavigate(screen)
-      }}
+      onNavigate={onNavigate} // App remounts Files in its default state, also from FILES / VERSIONS
       onUpload={() => setUploadOpen(true)}
       padY="lg:py-[22px]"
       fit
@@ -269,8 +408,8 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                   onClick={() => (versionsFile ? setVersionsKey(null) : open(back[back.length - 1], 'back'))}
                 />
                 <NavButton icon="forward" label="Forward" disabled={!!versionsFile || !forward.length} onClick={() => open(forward[0], 'forward')} />
-                {/* ponytail: the mock never changes; Refresh reloads from the API once it exists. */}
-                <NavButton icon="refresh" label="Refresh" onClick={() => {}} />
+                {/* Reloads the folder, quota and open Details from the API; the mock never changes. */}
+                <NavButton icon="refresh" label="Refresh" onClick={remote.refresh} />
               </nav>
               <nav aria-label="Breadcrumb" className="ml-[9px] flex flex-wrap items-center gap-[10px] text-fyp-secondary text-secondary">
                 {['Home', ...folder].map((name, i) => (
@@ -291,10 +430,8 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
           <div className="flex w-full shrink-0 flex-col gap-[5px] text-fyp-secondary text-primary md:w-[240px]">
             <span>STORAGE</span>
             <div className="flex justify-between">
-              <span>
-                {formatStorage(storage.usedGb)} / {formatStorage(storage.capacityGb)}
-              </span>
-              <span>{used}%</span>
+              <span>{storageText}</span>
+              {(USE_MOCKS || quota) && <span>{used}%</span>}
             </div>
             <div className="h-[10px] bg-secondary" aria-hidden="true">
               {/* Red above 85% (frame 287:2). */}
@@ -349,12 +486,12 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
               </Menu>
             )}
           </div>
-          {selectedEntries.length > 0 && (
+          {downloadable.length > 0 && (
             <button
               type="button"
               onClick={(e) => {
                 opener.current = e.currentTarget
-                setDialog({ kind: 'download', items: selectedEntries })
+                setDialog({ kind: 'download', items: downloadable })
               }}
               className={toolButton}
             >
@@ -399,7 +536,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                 type="button"
                 className={`${checkboxHit} h-[50px]`}
                 aria-label={allChecked ? 'Clear selection' : 'Select all'}
-                onClick={() => setSelected(allChecked ? new Set() : new Set(rows.map(keyOf)))}
+                onClick={() => select(allChecked ? new Set() : new Set(rows.map(keyOf)))}
               >
                 <Icon name={allChecked ? 'checked' : 'checkbox'} className={checkboxIcon} />
               </button>
@@ -492,7 +629,8 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                       <span className="truncate text-fyp-body text-primary group-hover/name:underline">{entry.name}</span>
                       {/* Phones: size and date under the name instead of their columns. */}
                       <span className="whitespace-pre text-fyp-secondary text-secondary md:hidden">
-                        {entry.kind === 'folder' ? 'Folder' : entry.size} · {entry.modified}
+                        {entry.kind === 'folder' ? 'Folder' : entry.size}
+                        {entry.modified !== '—' && ` · ${entry.modified}`}
                       </span>
                     </span>
                   </button>
@@ -558,7 +696,12 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
       {dialog?.kind === 'move' && <MoveDialog entry={dialog.entry} onClose={closeDialog} returnFocus={opener.current} />}
       {dialog?.kind === 'delete' && <DeleteDialog entry={dialog.entry} onClose={closeDialog} returnFocus={opener.current} />}
       {dialog?.kind === 'download' && (
-        <DownloadDialog items={dialog.items} onClose={() => setDialog(null)} returnFocus={opener.current} />
+        <DownloadDialog
+          items={dialog.items}
+          onDownload={USE_MOCKS ? undefined : () => download(dialog.items)}
+          onClose={() => setDialog(null)}
+          returnFocus={opener.current}
+        />
       )}
       {uploadOpen && (
         <UploadDialog path={folder} user={user.username} onClose={() => setUploadOpen(false)} returnFocus={opener.current} />
@@ -586,10 +729,13 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
             </>
           ) : (
             <>
-              <span>
-                {listed.length
-                  ? [folders && plural(folders, 'folder'), files && plural(files, 'file')].filter(Boolean).join(' · ')
-                  : 'Empty folder'}
+              <span role={remote.error ? 'alert' : undefined} className={remote.error ? 'text-symbol-1' : undefined}>
+                {remote.error ??
+                  (!USE_MOCKS && !remote.entries
+                    ? '' // still loading
+                    : listed.length
+                      ? [folders && plural(folders, 'folder'), files && plural(files, 'file')].filter(Boolean).join(' · ')
+                      : 'Empty folder')}
               </span>
               <Legend className="bg-status-online">Protected</Legend>
               <Legend className="bg-symbol-1">No verified copy</Legend>
@@ -734,7 +880,13 @@ function RowMenu({
       className="right-[51.7px] w-[196px] px-[16px] py-[12px] shadow-menu"
       label={`Actions for ${entry.name}`}
     >
-      <MenuItem className={rowItem} icon={<Icon name="download" />} onClick={() => onAction('download')}>
+      {/* The API cannot download folders yet (docs/api.md, gap 4). */}
+      <MenuItem
+        className={rowItem}
+        icon={<Icon name="download" />}
+        disabled={!USE_MOCKS && entry.kind === 'folder'}
+        onClick={() => onAction('download')}
+      >
         Download
       </MenuItem>
       {/* Opens FILES / VERSIONS. Folders have no versions. */}
@@ -838,7 +990,7 @@ function DetailsPanel({ file, onClose }: { file: FileEntry; onClose: () => void 
         </Field>
         <Field label="UPLOADED BY">{file.uploadedBy}</Field>
         <Field label="VERSION" mono>
-          {versionLabel(currentVersion(file).number)}
+          {file.versions.length ? versionLabel(currentVersion(file).number) : '—'}
         </Field>
       </dl>
       <dl className={section}>

@@ -277,9 +277,24 @@ export function RestoreDialog({ file, version, ...common }: Common & { file: Fil
 }
 
 // --- Download (188:9157 one file, 179:944 several as one ZIP) ---------------
-// There is no backend yet, so the download button only closes the dialog.
+// With `onDownload` (the API) the button downloads and closes, or shows the
+// error; without it (mocks) it only closes the dialog.
 
-export function DownloadDialog({ items, ...common }: Common & { items: Entry[] }) {
+export function DownloadDialog({ items, onDownload, ...common }: Common & { items: Entry[]; onDownload?: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  async function download() {
+    if (!onDownload) return common.onClose()
+    setBusy(true)
+    setError(null)
+    try {
+      await onDownload()
+      common.onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The download failed.')
+      setBusy(false)
+    }
+  }
   const single = items.length === 1 && items[0].kind === 'file'
   const sizes = items.map((e) => (e.kind === 'file' ? e.size : '—'))
   const total = formatBytes(items.reduce((sum, e) => sum + (e.kind === 'file' ? parseSize(e.size) : 0), 0))
@@ -302,12 +317,23 @@ export function DownloadDialog({ items, ...common }: Common & { items: Entry[] }
           ))}
         </ul>
       </div>
-      <DialogFooter note={single ? `1 file · ${sizes[0]}` : `${total} in total`}>
+      <DialogFooter
+        note={
+          error ? (
+            <span role="alert" className="text-symbol-1">
+              {error}
+            </span>
+          ) : single ? (
+            `1 file · ${sizes[0]}`
+          ) : (
+            `${total} in total`
+          )
+        }
+      >
         <button type="button" className={button.secondary} onClick={common.onClose}>
           Cancel
         </button>
-        {/* ponytail: no file transfer until the download API exists. */}
-        <button type="button" data-autofocus className={button.primary} onClick={common.onClose}>
+        <button type="button" data-autofocus disabled={busy} className={`${button.primary} disabled:cursor-wait`} onClick={download}>
           {single ? 'Download' : 'Download ZIP'}
         </button>
       </DialogFooter>

@@ -67,6 +67,17 @@ All paths end with a slash. IDs are positive integers; root is "no
 ## Fields the UI uses
 
 - Breadcrumbs: `[{id, name}]`, root is exactly `[{"id": null, "name": "Home"}]`.
+- Folder: `id, name, parent_id, path` only. There is no date, so the
+  MODIFIED column shows "—" for folders. `GET /api/folders/{id}/` also exists
+  (metadata and breadcrumbs, no contents); the frontend does not need it.
+- `/api/folders/` lists folders and files by name A to Z and has no filter or
+  ordering. The frontend calls `/api/files/?folder_id=&ordering=&protection=`
+  for the files when the order is not Name A to Z or the Unprotected filter is
+  on. A nonblank `search` ignores `folder_id` and also takes `ordering` and
+  `protection`.
+- Quota: `{limit_bytes, used_bytes, remaining_bytes}`; without a quota `400
+  {"code": "quota_not_configured", "detail": "..."}` (the bar shows "No quota
+  set"). The local seed gives 2 GiB per user.
 - File (list): `id, name, folder_id, path, size_bytes, created_at, updated_at,
   protection`. Details add `sha256`, `uploader {id, username}`,
   `current_version {id, version_number, created_at}`.
@@ -100,6 +111,12 @@ failures may be HTML. Check the status and content type before parsing.
 the session is gone: go back to Login. `503`: refetch before retrying a change.
 `507`: not enough space (the "Not enough space" pop-up).
 
+Downloads: one file (current or old version) opens a plain link with
+`download`, so the browser streams it to disk; its errors show only in the
+browser's download list. Several files POST `{file_ids}` to
+`/api/files/download/` and are saved from a blob as `arca-files.zip` (the
+server's `Content-Disposition` name); an empty list answers `400 {"error"}`.
+
 Upload `201` or replacement `200` with a non-null `warning` means the file was
 saved but its backup could not be verified. Show the warning, refresh, and do
 not upload again automatically.
@@ -127,3 +144,14 @@ Ask the backend team (Wir) before building around these:
 8. Dashboard protection %, unprotected size and compression are not
    implemented (`null`). Do not show made-up numbers as real data.
 9. `/api/me/` has no role, so the account menu cannot show "Administrator".
+   With the API the role line is hidden.
+10. Unprotected across all folders: `protection=unprotected` without a search
+    lists only one folder (root when `folder_id` is omitted). The Dashboard's
+    "View unprotected data" link therefore shows only the root's unprotected
+    files. Ask for a way to list every unprotected file (for example
+    `protection=unprotected` with an `all_folders` flag).
+11. The Details panel's REASON has no field. The frontend derives it from
+    `verification_status` (pending: "Verification pending", failed: "Backup
+    copy does not match", missing: "No backup copy of this version",
+    unavailable: "Backup storage cannot be read"). "Backup storage full" cannot
+    be shown until the API reports it.

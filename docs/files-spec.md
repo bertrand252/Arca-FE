@@ -140,6 +140,14 @@ Both Secondary, FYP/Secondary.
 
 - Fill FYP/Background, padding 15 / 25, gap 10. Opens when a file row is
   clicked; "×" (Body, FYP/Primary) closes it.
+- Checkboxes drive it too (Bertrand, 2026-11-17; no Seann frame has two or
+  more rows checked): Details shows the file checked last that is still
+  checked (Select all: the last file in the list), and closes when no file is
+  checked. Below 1024 wide a checkbox does not open it (it would cover the
+  list).
+- A sidebar item always opens its screen in the default state (Bertrand,
+  2026-11-17): 02 FILES goes to the root with no search, filter, selection,
+  Details or Back/Forward history, also from FILES / VERSIONS.
 - **Header** (line at the bottom, padding bottom 15): icon 24 × 30.4 in
   FYP/Symbol_1 (PDF icon for PDFs, plain file icon otherwise), name, then
   "<TYPE> File".

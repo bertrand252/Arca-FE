@@ -9,14 +9,16 @@ import { allProtected } from './dashboard'
 // counts as Protected.
 export type Protection = 'protected' | 'no-copy' | 'pending'
 
-export type Folder = { kind: 'folder'; name: string; path: string[]; modified: string }
+// `id` is the backend's ID; only entries loaded from the API have one.
+export type Folder = { kind: 'folder'; id?: number; name: string; path: string[]; modified: string }
 
-// One saved version of a file. `url` is a local preview of an image uploaded
-// in this session; the mock files have no content to show.
-export type Version = { number: number; modified: string; size: string; url?: string }
+// One saved version of a file. `url` is a preview of an image: an upload in
+// this session (mocks) or the version's download URL (API).
+export type Version = { id?: number; number: number; modified: string; size: string; url?: string }
 
 export type FileEntry = {
   kind: 'file'
+  id?: number
   name: string
   path: string[] // folders from Home down to the file's folder
   type: string // extension shown in the TYPE column
@@ -343,6 +345,8 @@ export function clearUploads() {
 const units = ['KB', 'MB', 'GB'] as const
 
 export function formatBytes(bytes: number) {
+  // Real backup copies can be a few bytes (a compressed 3 KB text is 102 B), not "0 KB".
+  if (bytes > 0 && bytes < 1000) return `${bytes} B`
   let value = bytes / 1000
   let unit = 0
   while (value >= 1000 && unit < units.length - 1) {
@@ -364,18 +368,18 @@ export function freeBytes() {
   return (storage.capacityGb - storage.usedGb) * 1e9
 }
 
-// "29 Sep 2026  14:21" → time in ms, for sorting by Modified.
+// "29 Sep 2026  14:21" → time in ms, for sorting by Modified; "—" (API folders have no date) → 0.
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export function parseDate(text: string) {
-  const [day, month, year, time] = text.split(/\s+/)
+  const [day, month, year, time = '0:0'] = text.split(/\s+/)
   const [hour, minute] = time.split(':')
-  return new Date(+year, months.indexOf(month), +day, +hour, +minute).getTime()
+  return new Date(+year, months.indexOf(month), +day, +hour, +minute).getTime() || 0
 }
 
 // Same month names as the mock dates. toLocaleString('en-GB') gives "Sept",
 // which broke sorting by Modified for files added in September.
-function now() {
-  const d = new Date()
+export function formatDate(d: Date) {
   const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
   return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}  ${time}`
 }
+const now = () => formatDate(new Date())

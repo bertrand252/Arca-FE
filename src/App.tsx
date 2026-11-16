@@ -10,6 +10,7 @@ function App() {
   const [screen, setScreen] = useState<Screen>('home')
   const [unprotectedOnly, setUnprotectedOnly] = useState(false)
   const [uploadOnOpen, setUploadOnOpen] = useState(false) // Files opens with the Upload dialog
+  const [visit, setVisit] = useState(0) // a new value remounts the screen in its default state
 
   useEffect(() => {
     setSessionLostHandler(() => setUser(null))
@@ -20,10 +21,15 @@ function App() {
   if (!user) return <Login onLogin={setUser} />
 
   // ponytail: plain state instead of a router (Bertrand, 2026-10-15); add one if URLs per screen are needed.
+  // A sidebar item (or the logo) always opens its screen in the default state,
+  // even when that screen is already open: Files at the root with no search,
+  // filter, selection, Details or history; the Dashboard at the top.
   function navigate(next: Screen) {
     setScreen(next)
     setUnprotectedOnly(false)
     setUploadOnOpen(false)
+    setVisit((v) => v + 1)
+    scrollTo(0, 0) // phones scroll the page
   }
   function logout() {
     endSession().catch(() => {}) // back to Login even if the request fails
@@ -34,7 +40,7 @@ function App() {
   if (screen === 'files')
     return (
       <Files
-        key={String(unprotectedOnly)}
+        key={`${visit}-${unprotectedOnly}`}
         user={user}
         unprotectedOnly={unprotectedOnly}
         uploadOnOpen={uploadOnOpen}
@@ -45,6 +51,7 @@ function App() {
 
   return (
     <Dashboard
+      key={visit}
       user={user}
       onLogout={logout}
       onNavigate={navigate}
