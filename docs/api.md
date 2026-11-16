@@ -1,0 +1,118 @@
+# Arca API (frontend view)
+
+Source: the backend repo `arca-be`, branch `develop` (read on 2026-11-12, last
+backend commit 45eecf1). The backend docs are the source of truth:
+
+- `docs/files-api.md`: Files, folders, versions, fields and errors
+- `docs/postman/README.md` and `Arca docs.json`: every request with examples
+- `README.md`: login, logout, `/api/me/`, quota, dashboard
+
+This file lists what the frontend uses and where the API and the Figma design
+do not match yet. Update it when the backend changes.
+
+## Connection
+
+- Local backend: `http://127.0.0.1:8000`. It needs Python 3.14, MySQL 8.4 and
+  `xdelta3` (see the backend's `docs/development.md`), and demo data from
+  `seed_demo --username asep`.
+- Auth is the Django session cookie. Every unsafe request (`POST`, `PUT`,
+  `PATCH`, `DELETE`), including login, sends the CSRF token in `X-CSRFToken`.
+  Login rotates the token, so read the `csrftoken` cookie again after login.
+- CORS is not configured. In development, use a Vite proxy so `/api/` is on
+  the frontend's own origin (`server.proxy` in `vite.config.ts`).
+- There is no CSRF bootstrap endpoint yet. The backend's tests get the first
+  token from `GET /admin/login/`. Ask the backend for a small endpoint (for
+  example `GET /api/csrf/` with `ensure_csrf_cookie`) instead of depending on
+  the admin page.
+- Keep the backend URL and any credentials out of Git (`.env.local`).
+
+## Endpoints
+
+All paths end with a slash. IDs are positive integers; root is "no
+`folder_id`" when browsing and JSON `null` when moving.
+
+| Screen | Method | Path | Notes |
+|---|---|---|---|
+| Login | POST | `/api/login/` | `{username, password}` |
+| Shell | POST | `/api/logout/` | |
+| Shell | GET | `/api/me/` | `{id, username, email}`. No role. |
+| Files | GET | `/api/folders/?folder_id=` | `{breadcrumbs, folders, files}`, one level only. Omit `folder_id` for root. |
+| Files | POST | `/api/folders/` | `{name, parent_id}` |
+| Files | GET | `/api/files/?search=&ordering=&protection=` | Search covers all folders by filename. |
+| Files | GET | `/api/files/{id}/` | Details panel data |
+| Files | POST | `/api/files/` | Multipart `file`, `folder_id`, optional `conflict_action=keep_both`. One file per request. |
+| Files | PUT | `/api/files/{id}/content/` | Replace content (makes a new version) |
+| Files | PATCH | `/api/files/{id}/` | Exactly `{name}` (rename) or `{folder_id}` (move) |
+| Files | DELETE | `/api/files/{id}/` | `204`, no body |
+| Files | POST | `/api/files/{id}/restore/` | Deleted-file restore, once per file |
+| Files | GET | `/api/files/{id}/download/` | Attachment |
+| Files | POST | `/api/files/download/` | `{file_ids: [...]}`, ZIP attachment |
+| Versions | GET | `/api/files/{id}/versions/` | `{file, version_count, versions}`, newest first |
+| Versions | GET | `/api/files/{id}/versions/{version_id}/download/` | `version_id` is the row `id`, not the number |
+| Files | GET | `/api/me/quota/` | `{limit_bytes, used_bytes, remaining_bytes}`; `400 quota_not_configured` |
+| Dashboard | GET | `/api/dashboard/` | Disk totals; protection and compression are `null` (`not_implemented`) |
+| Dashboard | GET | `/api/dashboard/system/` | CPU, RAM, process uptime |
+
+## Fields the UI uses
+
+- Breadcrumbs: `[{id, name}]`, root is exactly `[{"id": null, "name": "Home"}]`.
+- File (list): `id, name, folder_id, path, size_bytes, created_at, updated_at,
+  protection`. Details add `sha256`, `uploader {id, username}`,
+  `current_version {id, version_number, created_at}`.
+- `protection`: `is_protected, verification_status, verified_at,
+  compression_algorithm (zstd | null), stored_size_bytes, saved_bytes,
+  compression_ratio`. The database stores `pending`, `verified` or `failed`,
+  but the API computes the value on every read (`get_file_protection` in the
+  backend's `storage/services.py`), so the UI can receive five values:
+  `verified`, `pending`, `failed`, `missing` (no backup copy, or the copy is
+  for an older version) and `unavailable` (backup storage could not be read).
+  A stored `verified` turns into `failed` when the copy on disk no longer
+  matches its record.
+- Version: `id, version_number, previous_version_id, size_bytes, sha256,
+  created_at, is_current`.
+- The file type shown in the UI is not a field; take it from the extension.
+
+Protection mapping in the UI (never show Protected unless verified):
+
+| API | UI |
+|---|---|
+| `is_protected: true` | Protected (green) |
+| `verification_status: "pending"` | Pending verification (yellow) |
+| anything else | No verified copy / Unprotected (red) |
+
+## Errors
+
+Bodies are `{"error": "..."}`, `{"errors": [...]}` or
+`{"errors": {"field": [...]}}`; account routes use `{"detail": "..."}`. CSRF
+failures may be HTML. Check the status and content type before parsing.
+`204` and downloads have no JSON body. `401` (Files) or `403` (account) means
+the session is gone: go back to Login. `503`: refetch before retrying a change.
+`507`: not enough space (the "Not enough space" pop-up).
+
+Upload `201` or replacement `200` with a non-null `warning` means the file was
+saved but its backup could not be verified. Show the warning, refresh, and do
+not upload again automatically.
+
+## Gaps between the API and the design
+
+Ask the backend team (Wir) before building around these:
+
+1. CSRF bootstrap endpoint (see Connection).
+2. Upload progress: the API has no progress endpoint and answers only after
+   the backup attempt. Byte progress can come from `XMLHttpRequest`
+   `upload.onprogress` (fetch has no upload progress); the wait after 100% is
+   the backup step. Cancel Upload has no agreed backend behaviour yet.
+3. `protection` filter accepts only `all` or `unprotected`, and `ordering` only
+   `name` / `modified_at`. The Sort menu's Type, Size, Protected and Pending
+   options must run in the frontend on the loaded folder.
+4. No endpoints to rename, move, delete or download folders. Folder rows can
+   only be opened and created.
+5. Versions: no rollback endpoint, so "Restore" in the version menu has no API.
+   "View" can show an image by downloading the version as a blob.
+6. No trash listing: a deleted file can be restored only while the frontend
+   still knows its ID (for example right after Delete).
+7. Details panel "Reason" (for example "Backup storage full") and the Files
+   storage bar have no direct field. The bar can use `/api/me/quota/`.
+8. Dashboard protection %, unprotected size and compression are not
+   implemented (`null`). Do not show made-up numbers as real data.
+9. `/api/me/` has no role, so the account menu cannot show "Administrator".

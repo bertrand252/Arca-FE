@@ -149,8 +149,9 @@ exactly (sizes, gaps, styles, texts); it was read from the Figma frames on the
   min(height / 1024, width / 1440) (src/main.tsx sets `--ui-zoom`). Use
   `h-viewport` / `min-h-viewport` instead of `h-screen` / `min-h-screen`.
 - Below 1024 wide (phones, portrait tablets) there are no Figma frames;
-  Bertrand approved our layout on 2026-10-29: no zoom, the page scrolls, a
-  bottom nav replaces the sidebar, the top bar wraps (logo, upload, user;
+  Bertrand approved our layout on 2026-10-29: no zoom, the page scrolls, the
+  sidebar opens as a drawer from a burger in the top bar (the burger icon is
+  not from Figma yet), the top bar sticks to the top (burger, logo, upload, user;
   search on its own row), the Details panel covers the screen, Dashboard
   columns stack, and the Files list shows size and date under the name below
   768. Breakpoints: `md` 768, `lg` 1024. Change it only with approval, or
