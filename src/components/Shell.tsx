@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { User } from '../mocks/auth'
+import type { User } from '../api'
 import { ArcaSidebarLogo } from './ArcaLogo'
 import { Icon, type IconName } from './icons'
 
@@ -289,7 +289,7 @@ function AccountMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
           >
             <div className="flex flex-col gap-[5px] border-b border-border p-[15px]">
               <span className="text-fyp-body text-primary">{user.username}</span>
-              <span className="text-fyp-secondary text-secondary">{user.role}</span>
+              {user.role && <span className="text-fyp-secondary text-secondary">{user.role}</span>}
             </div>
             <button
               type="button"

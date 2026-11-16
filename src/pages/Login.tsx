@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ArcaLogo } from '../components/ArcaLogo'
 import { Icon } from '../components/icons'
-import { login, type User } from '../mocks/auth'
+import { ApiError, login, type User } from '../api'
 
 // Figma: "Login Page" 227:188 (normal) and 235:409 (wrong password), page
 // "Main Page", section "Website". Values are in docs/login-spec.md.
@@ -12,17 +12,24 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    setError(false)
+    setError(null)
     setLoading(true)
     try {
       onLogin(await login(username, password))
-    } catch {
-      setError(true)
+    } catch (err) {
+      // Wrong credentials (401, or the mock's error) keep the Figma text; other failures show the backend's message.
+      setError(
+        err instanceof ApiError && err.status !== 401
+          ? err.message
+          : err instanceof TypeError
+            ? 'Cannot reach the server.'
+            : 'The credentials you entered is incorrect',
+      )
       setLoading(false)
     }
   }
@@ -73,7 +80,7 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
                   placeholder="Enter password"
                   autoComplete="current-password"
                   required
-                  aria-invalid={error}
+                  aria-invalid={!!error}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
@@ -90,7 +97,7 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
 
             {error && (
               <p role="alert" className="text-fyp-secondary text-symbol-1">
-                The credentials you entered is incorrect
+                {error}
               </p>
             )}
           </div>

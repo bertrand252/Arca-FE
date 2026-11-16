@@ -1,16 +1,22 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { currentUser, logout as endSession, setSessionLostHandler, type User } from './api'
 import type { Screen } from './components/Shell'
-import type { User } from './mocks/auth'
 import { Dashboard } from './pages/Dashboard'
 import { Files } from './pages/Files'
 import { Login } from './pages/Login'
 
 function App() {
-  const [user, setUser] = useState<User | null>(null)
+  const [user, setUser] = useState<User | null | undefined>(undefined) // undefined: still checking the session
   const [screen, setScreen] = useState<Screen>('home')
   const [unprotectedOnly, setUnprotectedOnly] = useState(false)
   const [uploadOnOpen, setUploadOnOpen] = useState(false) // Files opens with the Upload dialog
 
+  useEffect(() => {
+    setSessionLostHandler(() => setUser(null))
+    currentUser().then(setUser, () => setUser(null))
+  }, [])
+
+  if (user === undefined) return null
   if (!user) return <Login onLogin={setUser} />
 
   // ponytail: plain state instead of a router (Bertrand, 2026-10-15); add one if URLs per screen are needed.
@@ -20,6 +26,7 @@ function App() {
     setUploadOnOpen(false)
   }
   function logout() {
+    endSession().catch(() => {}) // back to Login even if the request fails
     setUser(null)
     setScreen('home')
   }

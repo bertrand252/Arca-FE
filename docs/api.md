@@ -18,13 +18,24 @@ do not match yet. Update it when the backend changes.
 - Auth is the Django session cookie. Every unsafe request (`POST`, `PUT`,
   `PATCH`, `DELETE`), including login, sends the CSRF token in `X-CSRFToken`.
   Login rotates the token, so read the `csrftoken` cookie again after login.
-- CORS is not configured. In development, use a Vite proxy so `/api/` is on
-  the frontend's own origin (`server.proxy` in `vite.config.ts`).
-- There is no CSRF bootstrap endpoint yet. The backend's tests get the first
-  token from `GET /admin/login/`. Ask the backend for a small endpoint (for
-  example `GET /api/csrf/` with `ensure_csrf_cookie`) instead of depending on
-  the admin page.
-- Keep the backend URL and any credentials out of Git (`.env.local`).
+- CORS is not configured. In development, the Vite proxy forwards `/api/` and
+  `/admin/` to `ARCA_API_URL` (`server.proxy` in `vite.config.ts`). The proxy
+  must keep the browser's `Host` header (`changeOrigin: false`). Vite's string
+  shorthand rewrites it, and Django then rejects every unsafe request with
+  `403` "Origin checking failed - http://localhost:5173 does not match any
+  trusted origins" (HTML body).
+- There is no CSRF bootstrap endpoint yet. The frontend gets the first token
+  from `GET /admin/login/` in one place (`csrfToken()` in `src/api.ts`). Ask
+  the backend for a small endpoint (for example `GET /api/csrf/` with
+  `ensure_csrf_cookie`) and switch to it there.
+- Keep the backend URL and any credentials out of Git (`.env.local`, see
+  `.env.example`). `VITE_USE_MOCKS=true` runs the UI on `src/mocks/` without
+  a backend (needed for the Vercel preview, which has no backend).
+- Login answers `200 {"message": "Login successful"}` with no user data, so
+  the frontend calls `/api/me/` right after. Wrong credentials: `401
+  {"detail": "Invalid username or password"}`. Empty fields: `400 {"detail"}`.
+- Without a session, `/api/me/` and `/api/logout/` answer `403 {"detail":
+  "Authentication credentials were not provided."}`.
 
 ## Endpoints
 

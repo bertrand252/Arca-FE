@@ -2,7 +2,7 @@ import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Menu, MenuItem } from '../components/Menu'
 import { Shell, type Screen } from '../components/Shell'
 import { Icon, type IconName } from '../components/icons'
-import type { User } from '../mocks/auth'
+import type { User } from '../api'
 import { dashboard } from '../mocks/dashboard'
 import {
   currentVersion,

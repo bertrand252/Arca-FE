@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
 import { Shell, type Screen } from '../components/Shell'
-import type { User } from '../mocks/auth'
+import type { User } from '../api'
 import { dashboard as data } from '../mocks/dashboard'
 import { getState, parseSize, subscribe, type FileEntry } from '../mocks/files'
 
