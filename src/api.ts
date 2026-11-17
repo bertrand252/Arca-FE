@@ -2,7 +2,20 @@
 // frontend's own origin; in development the Vite proxy forwards them to the
 // backend (vite.config.ts, ARCA_API_URL in .env.local).
 import * as mockAuth from './mocks/auth'
-import { formatBytes, formatDate, type FileEntry, type Folder, type Protection, type Version } from './mocks/files'
+import {
+  finished,
+  formatBytes,
+  formatDate,
+  getState,
+  nextUploadId,
+  setNoSpace,
+  setUploads,
+  type FileEntry,
+  type Folder,
+  type Protection,
+  type Upload,
+  type Version,
+} from './mocks/files'
 
 // VITE_USE_MOCKS=true runs the UI on the dummy data in src/mocks/, without a backend.
 export const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true'
@@ -111,6 +124,7 @@ type ApiProtection = {
 type ApiFolder = { id: number; name: string; path: string }
 type ApiFile = {
   id: number
+  folder_id: number | null
   name: string
   path: string
   size_bytes: number
@@ -153,6 +167,7 @@ function toFile(f: ApiFile): FileEntry {
   return {
     kind: 'file',
     id: f.id,
+    folderId: f.folder_id,
     name: f.name,
     path: parentPath(f.path),
     type: extension(f.name),
@@ -259,4 +274,139 @@ export async function getQuota() {
     if (error instanceof ApiError && (error.body as { code?: string } | undefined)?.code === 'quota_not_configured') return null
     throw error
   }
+}
+
+// --- Files actions ----------------------------------------------------------
+// Each action tells the Files screen to reload (onFilesChanged), so the list,
+// quota and Details show what the backend now has.
+
+const changeListeners = new Set<() => void>()
+export function onFilesChanged(listener: () => void) {
+  changeListeners.add(listener)
+  return () => {
+    changeListeners.delete(listener)
+  }
+}
+const changed = () => changeListeners.forEach((listener) => listener())
+
+// 507, or the quota check's 400 {"code": "quota_exceeded"}: the "Not enough space" pop-up.
+export const isNoSpace = (error: unknown) =>
+  error instanceof ApiError && (error.status === 507 || (error.body as { code?: string } | undefined)?.code === 'quota_exceeded')
+
+export async function createFolder(name: string, parentId: number | null) {
+  await api('/api/folders/', { method: 'POST', json: { name, parent_id: parentId } })
+  changed()
+}
+
+// PATCH takes exactly one of name / folder_id (null = root).
+export async function renameFile(id: number, name: string) {
+  await api(`/api/files/${id}/`, { method: 'PATCH', json: { name } })
+  changed()
+}
+export async function moveFile(id: number, folderId: number | null) {
+  await api(`/api/files/${id}/`, { method: 'PATCH', json: { folder_id: folderId } })
+  changed()
+}
+
+export async function deleteFile(id: number) {
+  await api(`/api/files/${id}/`, { method: 'DELETE' }) // 204, no body
+  changed()
+}
+
+// Brings a deleted file back to its folder and name. Allowed once per file.
+export async function restoreFile(id: number) {
+  await api(`/api/files/${id}/restore/`, { method: 'POST' })
+  changed()
+}
+
+// --- Upload queue -------------------------------------------------------------
+// One file per request, one at a time. XMLHttpRequest because fetch has no
+// upload progress. The answer comes only after the backend's backup attempt,
+// so a row can sit at 100% for a moment. Progress shows in the same dialog and
+// tray as the mocks (src/mocks/files.ts holds the rows).
+
+type Job = { upload: Upload; file: File; folderId: number | null; replaceId?: number; keepBoth: boolean }
+let queue: Job[] = []
+let current: XMLHttpRequest | null = null
+
+function patchUpload(id: number, change: Partial<Upload>) {
+  setUploads(getState().uploads.map((u) => (u.id === id ? { ...u, ...change } : u)))
+}
+
+// New file: POST /api/files/ (multipart file, folder_id, conflict_action=keep_both).
+// Replace: PUT /api/files/{id}/content/ (a new version of that file).
+async function sendFile(job: Job, onProgress: (percent: number) => void) {
+  const token = await csrfToken()
+  return new Promise<{ warning: string | null }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    current = xhr
+    xhr.open(job.replaceId ? 'PUT' : 'POST', job.replaceId ? `/api/files/${job.replaceId}/content/` : '/api/files/')
+    xhr.setRequestHeader('X-CSRFToken', token)
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100))
+    xhr.onload = () => {
+      const isJson = xhr.getResponseHeader('Content-Type')?.includes('application/json')
+      const data = isJson ? JSON.parse(xhr.responseText) : undefined
+      if (xhr.status >= 200 && xhr.status < 300) return resolve({ warning: data?.warning ?? null })
+      if (xhr.status === 401 || xhr.status === 403) onSessionLost()
+      reject(new ApiError(xhr.status, errorMessage(data, xhr.status), data))
+    }
+    xhr.onerror = () => reject(new TypeError('Cannot reach the server.'))
+    xhr.onabort = () => reject(new DOMException('Upload cancelled.', 'AbortError'))
+    const form = new FormData()
+    if (!job.replaceId && job.folderId !== null) form.append('folder_id', String(job.folderId))
+    if (job.keepBoth) form.append('conflict_action', 'keep_both')
+    form.append('file', job.file)
+    xhr.send(form)
+  })
+}
+
+// items: the chosen files; replaceId = the existing file to replace, keepBoth = save under a free name.
+export function startApiUpload(items: { file: File; replaceId?: number; keepBoth: boolean }[], folderId: number | null) {
+  const jobs: Job[] = items.map((item) => ({
+    ...item,
+    folderId,
+    upload: { id: nextUploadId(), name: item.file.name, bytes: item.file.size, progress: 0, status: 'waiting' },
+  }))
+  queue = jobs
+  setNoSpace(null)
+  setUploads(jobs.map((j) => j.upload))
+  void runQueue(jobs)
+}
+
+async function runQueue(jobs: Job[]) {
+  for (const [i, job] of jobs.entries()) {
+    if (queue !== jobs) return // cancelled
+    const id = job.upload.id
+    patchUpload(id, { status: 'uploading' })
+    try {
+      const { warning } = await sendFile(job, (progress) => patchUpload(id, { progress }))
+      // Saved, but the backup copy could not be verified: show it, never retry.
+      // (The backend's text says "redundant", which the UI never shows.)
+      patchUpload(id, { status: 'uploaded', progress: 100, note: warning ? 'Saved · backup not verified' : undefined })
+      changed()
+    } catch (error) {
+      if (queue !== jobs) return // cancelled: the row is already gone
+      const noSpace = isNoSpace(error)
+      patchUpload(id, { status: 'failed', note: noSpace ? 'Not enough space' : error instanceof Error ? error.message : 'Upload failed' })
+      const lost = error instanceof ApiError && (error.status === 401 || error.status === 403)
+      if (noSpace || lost) {
+        // Stop: the rest would fail the same way.
+        const rest = jobs.slice(i + 1)
+        for (const r of rest) patchUpload(r.upload.id, { status: 'failed', note: 'Not uploaded' })
+        if (noSpace) setNoSpace([job, ...rest].reduce((sum, j) => sum + j.file.size, 0))
+        queue = []
+        return
+      }
+    }
+  }
+  queue = []
+}
+
+// Cancel Upload: stops the file being sent and drops the waiting ones; files
+// already saved stay. ponytail: the backend's behaviour for a cancelled upload
+// is still open (docs/api.md, gap 2).
+export function cancelApiUpload() {
+  queue = []
+  current?.abort()
+  setUploads(getState().uploads.filter(finished))
 }

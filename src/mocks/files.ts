@@ -19,6 +19,7 @@ export type Version = { id?: number; number: number; modified: string; size: str
 export type FileEntry = {
   kind: 'file'
   id?: number
+  folderId?: number | null // API: the folder it is in (null = root)
   name: string
   path: string[] // folders from Home down to the file's folder
   type: string // extension shown in the TYPE column
@@ -170,11 +171,15 @@ export const formatStorage = (gb: number) => `${(gb / 1000).toFixed(2)} TB`
 // through useFiles(). It lives at module level so it survives switching
 // screens. ponytail: replaced by API calls once docs/api.md exists.
 
-export type UploadStatus = 'waiting' | 'uploading' | 'uploaded'
-export type Upload = { id: number; name: string; bytes: number; url?: string; progress: number; status: UploadStatus }
+// failed: the API refused the file; `note` replaces the status text (also for
+// a file saved without a verified backup copy).
+export type UploadStatus = 'waiting' | 'uploading' | 'uploaded' | 'failed'
+export type Upload = { id: number; name: string; bytes: number; url?: string; progress: number; status: UploadStatus; note?: string }
 
-type State = { entries: Entry[]; uploads: Upload[] }
-let state: State = { entries: allProtected ? stateAEntries : initialEntries, uploads: [] }
+// noSpace: bytes an upload needed when the API answered "not enough space"
+// (507 or quota_exceeded); Files then shows the "Not enough space" pop-up.
+type State = { entries: Entry[]; uploads: Upload[]; noSpace: number | null }
+let state: State = { entries: allProtected ? stateAEntries : initialEntries, uploads: [], noSpace: null }
 const listeners = new Set<() => void>()
 
 function set(next: Partial<State>) {
@@ -199,7 +204,11 @@ function isInside(entry: Entry, folder: Folder) {
 
 // "name.ext" → "name (1).ext", "name (2).ext", … until it is free in `path`.
 export function uniqueName(path: string[], name: string, except?: Entry) {
-  const taken = new Set(state.entries.filter((e) => e !== except && samePath(e.path, path)).map((e) => e.name))
+  return freeName(new Set(state.entries.filter((e) => e !== except && samePath(e.path, path)).map((e) => e.name)), name)
+}
+
+// The same for a set of names already taken (also used with API listings).
+export function freeName(taken: Set<string>, name: string) {
   if (!taken.has(name)) return name
   const dot = name.lastIndexOf('.')
   const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
@@ -339,6 +348,17 @@ export function cancelUpload() {
 export function clearUploads() {
   set({ uploads: [] })
 }
+
+// For the API upload queue (src/api.ts), which shows its progress in the same
+// dialog and tray as the mock queue.
+export function setUploads(uploads: Upload[]) {
+  set({ uploads })
+}
+export function setNoSpace(noSpace: number | null) {
+  set({ noSpace })
+}
+export const nextUploadId = () => nextId++
+export const finished = (u: Upload) => u.status === 'uploaded' || u.status === 'failed'
 
 // --- Formatting -------------------------------------------------------------
 

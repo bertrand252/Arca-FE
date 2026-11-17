@@ -117,9 +117,29 @@ browser's download list. Several files POST `{file_ids}` to
 `/api/files/download/` and are saved from a blob as `arca-files.zip` (the
 server's `Content-Disposition` name); an empty list answers `400 {"error"}`.
 
+Name conflicts are **not** `409`. Upload, rename, move and new folder answer
+`400 {"errors": ["A file or folder already uses this name."]}` (rename: "A
+file with this name already exists here."). The Upload dialog therefore reads
+the folder (`GET /api/folders/`) and the quota before sending, and asks Keep
+both (`conflict_action=keep_both`) or Replace (`PUT /api/files/{id}/content/`)
+itself. A folder with the same name can only be kept both.
+
+Quota: an upload over the quota answers `400 {"code": "quota_exceeded",
+"detail"}`; the frontend treats it like `507` ("Not enough space" pop-up). The
+dialog also checks `/api/me/quota/` first, so most cases never reach the
+backend.
+
+`DELETE` answers `204` with `Content-Type: text/html` and an empty body.
+A second restore of the same file answers `400 {"errors": ["This file has
+already been recovered once."]}`. Restore works whether or not the file had a
+backup copy (it uses the deleted-file storage), but the Delete pop-up says a
+file without a backup copy cannot be restored, so the frontend offers Restore
+only for files with one. Confirm with the team which is right.
+
 Upload `201` or replacement `200` with a non-null `warning` means the file was
 saved but its backup could not be verified. Show the warning, refresh, and do
-not upload again automatically.
+not upload again automatically. The warning text says "redundant copy", which
+the UI never shows, so the upload row says "Saved · backup not verified".
 
 ## Gaps between the API and the design
 

@@ -1,4 +1,5 @@
-import { useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react'
+import { cancelApiUpload, getQuota, listFolder, startApiUpload, USE_MOCKS, type Breadcrumb } from '../api'
 import { button, Dialog, DialogFooter } from '../components/Dialog'
 import { Icon, type IconName } from '../components/icons'
 import {
@@ -8,9 +9,11 @@ import {
   createFolder,
   currentVersion,
   deleteEntry,
+  finished,
   formatBytes,
   formatStorage,
   freeBytes,
+  freeName,
   getState,
   moveEntry,
   parseSize,
@@ -42,6 +45,32 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 type Common = { onClose: () => void; returnFocus?: HTMLElement | null }
 
+// API actions return a promise: the dialog waits, closes on success, or shows
+// the backend's message in red in the footer and stays open.
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong. Try again.')
+const errorNote = (error: string) => (
+  <span role="alert" className="text-symbol-1">
+    {error}
+  </span>
+)
+function useAction() {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  async function run(action: () => void | Promise<void>, onDone: () => void) {
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+      setBusy(false)
+      onDone()
+    } catch (e) {
+      setError(messageOf(e))
+      setBusy(false)
+    }
+  }
+  return { busy, error, run }
+}
+
 // --- New folder (179:866) and Rename (179:882) -----------------------------
 
 function NameDialog({
@@ -53,8 +82,17 @@ function NameDialog({
   onSubmit,
   mustChange = false,
   ...common
-}: Common & { title: string; label: string; initial: string; path: string[]; action: string; onSubmit: (name: string) => void; mustChange?: boolean }) {
+}: Common & {
+  title: string
+  label: string
+  initial: string
+  path: string[]
+  action: string
+  onSubmit: (name: string) => void | Promise<void>
+  mustChange?: boolean
+}) {
   const [name, setName] = useState(initial)
+  const { busy, error, run } = useAction()
   const trimmed = name.trim()
   return (
     <Dialog title={title} width="w-[440px]" {...common}>
@@ -62,9 +100,7 @@ function NameDialog({
         className="flex flex-col gap-[15px]"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!trimmed) return
-          onSubmit(trimmed)
-          common.onClose()
+          if (trimmed) run(() => onSubmit(trimmed), common.onClose)
         }}
       >
         <label className="flex flex-col gap-[5px]">
@@ -78,12 +114,13 @@ function NameDialog({
             className="h-[36px] rounded-[2px] border border-primary bg-transparent px-[10px] text-fyp-body text-primary outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-symbol-2"
           />
         </label>
-        <DialogFooter note={`In ${where(path)}`}>
+        <DialogFooter note={error ? errorNote(error) : `In ${where(path)}`}>
           <button type="button" className={button.secondary} onClick={common.onClose}>
             Cancel
           </button>
-          {/* A name already in use gets " (1)" added (Bertrand, 2026-10-15). */}
-          <button type="submit" className={button.primary} disabled={!trimmed || (mustChange && trimmed === initial)}>
+          {/* Mocks: a name already in use gets " (1)" added (Bertrand, 2026-10-15).
+              API: the backend refuses it and its message shows here. */}
+          <button type="submit" className={button.primary} disabled={busy || !trimmed || (mustChange && trimmed === initial)}>
             {action}
           </button>
         </DialogFooter>
@@ -92,21 +129,27 @@ function NameDialog({
   )
 }
 
-export function NewFolderDialog({ path, ...common }: Common & { path: string[] }) {
+// API: `names` are the names in the open folder, `onCreate` calls the backend.
+export function NewFolderDialog({
+  path,
+  names,
+  onCreate,
+  ...common
+}: Common & { path: string[]; names?: string[]; onCreate?: (name: string) => Promise<void> }) {
   return (
     <NameDialog
       title="New folder"
       label="Folder name"
-      initial={uniqueName(path, 'Untitled folder')}
+      initial={names ? freeName(new Set(names), 'Untitled folder') : uniqueName(path, 'Untitled folder')}
       path={path}
       action="Create"
-      onSubmit={(name) => createFolder(path, name)}
+      onSubmit={onCreate ?? ((name) => void createFolder(path, name))}
       {...common}
     />
   )
 }
 
-export function RenameDialog({ entry, ...common }: Common & { entry: Entry }) {
+export function RenameDialog({ entry, onRename, ...common }: Common & { entry: Entry; onRename?: (name: string) => Promise<void> }) {
   return (
     <NameDialog
       title="Rename"
@@ -115,7 +158,7 @@ export function RenameDialog({ entry, ...common }: Common & { entry: Entry }) {
       path={entry.path}
       action="Rename"
       mustChange
-      onSubmit={(name) => renameEntry(entry, name)}
+      onSubmit={onRename ?? ((name) => renameEntry(entry, name))}
       {...common}
     />
   )
@@ -126,16 +169,50 @@ export function RenameDialog({ entry, ...common }: Common & { entry: Entry }) {
 // folder, double-click or → opens it, the path above the list goes up.
 // Nothing selected means "move into the folder that is open here".
 
-export function MoveDialog({ entry, ...common }: Common & { entry: Entry }) {
+// API (`onMove`): folders are loaded level by level with GET /api/folders/ and
+// the move sends the destination folder's ID (null = Home).
+export function MoveDialog({ entry, onMove, ...common }: Common & { entry: Entry; onMove?: (folderId: number | null) => Promise<void> }) {
   const { entries } = useSyncExternalStore(subscribe, getState)
-  const [path, setPath] = useState(entry.path)
+  const api = !!onMove
+  const from = entry.kind === 'file' ? (entry.folderId ?? null) : null // API: the item's own folder
+  const [path, setPath] = useState(entry.path) // mocks
+  const [at, setAt] = useState<number | null>(from) // API
+  const [listing, setListing] = useState<{ breadcrumbs: Breadcrumb[]; folders: Folder[] } | null>(null)
   const [selected, setSelected] = useState<Folder | null>(null)
-  const folders = entries.filter((e): e is Folder => e.kind === 'folder' && samePath(e.path, path) && e !== entry)
-  const destination = selected ? childPath(selected) : path
-  const blocked = samePath(destination, entry.path)
+  const { busy, error, run } = useAction()
 
-  function open(next: string[]) {
-    setPath(next)
+  useEffect(() => {
+    if (!api) return
+    let stale = false
+    listFolder(at).then(
+      (l) => !stale && setListing({ breadcrumbs: l.breadcrumbs, folders: l.entries.filter((e): e is Folder => e.kind === 'folder') }),
+      () => {},
+    )
+    return () => {
+      stale = true
+    }
+  }, [api, at])
+
+  const crumbs: { id?: number | null; name: string }[] = api
+    ? (listing?.breadcrumbs ?? [{ id: null, name: 'Home' }])
+    : ['Home', ...path].map((name) => ({ name }))
+  const here = api ? crumbs.slice(1).map((c) => c.name) : path
+  const folders = api
+    ? (listing?.folders ?? [])
+    : entries.filter((e): e is Folder => e.kind === 'folder' && samePath(e.path, path) && e !== entry)
+  const destination = selected ? childPath(selected) : here
+  const destinationId = selected ? (selected.id ?? null) : at
+  const blocked = api ? destinationId === from : samePath(destination, entry.path)
+  const isOwnFolder = (folder: Folder) => (api ? folder.id === from : samePath(childPath(folder), entry.path))
+
+  function open(index: number) {
+    if (api) setAt(crumbs[index].id ?? null)
+    else setPath(path.slice(0, index))
+    setSelected(null)
+  }
+  function enter(folder: Folder) {
+    if (api) setAt(folder.id!)
+    else setPath(childPath(folder))
     setSelected(null)
   }
 
@@ -143,10 +220,10 @@ export function MoveDialog({ entry, ...common }: Common & { entry: Entry }) {
     <Dialog title="Move to" width="w-[520px]" {...common}>
       <div className="flex flex-col gap-[10px]">
         <nav aria-label="Folder path" className="flex gap-[10px] border-b border-border pb-[8px] text-fyp-secondary text-secondary">
-          {['Home', ...path].map((name, i) => (
+          {crumbs.map(({ name }, i) => (
             <span key={i} className="flex gap-[10px]">
               {i > 0 && <span aria-hidden="true">/</span>}
-              <button type="button" className="hover-link" onClick={() => open(path.slice(0, i))}>
+              <button type="button" className="hover-link" onClick={() => open(i)}>
                 {name}
               </button>
             </span>
@@ -159,32 +236,27 @@ export function MoveDialog({ entry, ...common }: Common & { entry: Entry }) {
                 type="button"
                 aria-pressed={selected === folder}
                 onClick={() => setSelected(folder)}
-                onDoubleClick={() => open(childPath(folder))}
-                onKeyDown={(e) => e.key === 'ArrowRight' && open(childPath(folder))}
+                onDoubleClick={() => enter(folder)}
+                onKeyDown={(e) => e.key === 'ArrowRight' && enter(folder)}
                 className={`hover-fill flex w-full items-center gap-[10px] border-b border-border px-[10px] py-[8px] text-left ${selected === folder ? 'bg-selected' : ''}`}
               >
                 <Icon name="files" className="h-[13.4px] w-[15.2px] shrink-0 text-primary" />
                 <span className="min-w-0 flex-1 truncate text-fyp-body text-primary">{folder.name}</span>
-                {samePath(childPath(folder), entry.path) && (
-                  <span className="text-fyp-secondary text-secondary">current folder</span>
-                )}
+                {isOwnFolder(folder) && <span className="text-fyp-secondary text-secondary">current folder</span>}
               </button>
             </li>
           ))}
         </ul>
       </div>
-      <DialogFooter note={`To ${where(destination)}`}>
+      <DialogFooter note={error ? errorNote(error) : `To ${where(destination)}`}>
         <button type="button" className={button.secondary} onClick={common.onClose}>
           Cancel
         </button>
         <button
           type="button"
           className={button.primary}
-          disabled={blocked}
-          onClick={() => {
-            moveEntry(entry, destination)
-            common.onClose()
-          }}
+          disabled={blocked || busy}
+          onClick={() => run(() => (onMove ? onMove(destinationId) : moveEntry(entry, destination)), common.onClose)}
         >
           Move here
         </button>
@@ -198,9 +270,41 @@ export function MoveDialog({ entry, ...common }: Common & { entry: Entry }) {
 // that restore its backup copy is removed (Bertrand, 2026-10-08 and
 // 2026-10-15). A file with no backup copy cannot be restored at all.
 
-export function DeleteDialog({ entry, ...common }: Common & { entry: Entry }) {
+// API (`onDelete`, `onRestore`): after the delete the same pop-up offers the
+// one restore (POST /api/files/{id}/restore/). There is no list of deleted
+// files yet (docs/api.md, gap 6), so this is the only place to restore.
+export function DeleteDialog({
+  entry,
+  onDelete,
+  onRestore,
+  ...common
+}: Common & { entry: Entry; onDelete?: () => Promise<void>; onRestore?: () => Promise<void> }) {
   const noBackup = entry.kind === 'file' && entry.protection === 'no-copy'
   const thing = entry.kind === 'folder' ? 'folder' : 'file'
+  const { busy, error, run } = useAction()
+  const [deleted, setDeleted] = useState(false)
+
+  if (deleted)
+    return (
+      <Dialog title={`${thing === 'file' ? 'File' : 'Folder'} deleted`} width="w-[440px]" {...common}>
+        <div className="flex flex-col gap-[10px]">
+          <p className="text-fyp-body text-primary">“{entry.name}” was deleted.</p>
+          <div className="flex flex-col gap-[5px] border-l-[6px] border-symbol-1 bg-selected py-[8px] pr-[10px] pl-[16px] text-primary">
+            <p className="text-fyp-body">You can restore this {thing} only once.</p>
+            <p className="text-fyp-secondary">It goes back to {where(entry.path)} with the same name.</p>
+          </div>
+        </div>
+        <DialogFooter note={error && errorNote(error)}>
+          <button type="button" data-autofocus className={button.secondary} onClick={common.onClose}>
+            Close
+          </button>
+          <button type="button" className={button.primary} disabled={busy} onClick={() => run(onRestore!, common.onClose)}>
+            Restore
+          </button>
+        </DialogFooter>
+      </Dialog>
+    )
+
   return (
     <Dialog title={`Delete ${thing}`} width="w-[440px]" {...common}>
       <div className="flex flex-col gap-[10px]">
@@ -221,17 +325,20 @@ export function DeleteDialog({ entry, ...common }: Common & { entry: Entry }) {
           )}
         </div>
       </div>
-      <DialogFooter>
+      <DialogFooter note={error && errorNote(error)}>
         <button type="button" className={button.secondary} onClick={common.onClose}>
           Cancel
         </button>
         <button
           type="button"
           className={button.primary}
-          onClick={() => {
-            deleteEntry(entry)
-            common.onClose()
-          }}
+          disabled={busy}
+          onClick={() =>
+            onDelete
+              ? // The restore step is skipped for a file without a backup copy, as the text above says.
+                run(onDelete, () => (onRestore && !noBackup ? setDeleted(true) : common.onClose()))
+              : run(() => deleteEntry(entry), common.onClose)
+          }
         >
           Delete
         </button>
@@ -359,25 +466,77 @@ const protectedNote = 'Files are protected only after a backup copy is verified.
 
 type Step = { kind: 'pick' } | { kind: 'space'; need: number } | { kind: 'conflict'; index: number } | { kind: 'progress' }
 
+// "Not enough space" numbers: the mock storage, or the API quota (null: no quota set).
+type Space = { free: number; usedText: string; percent: number }
+const mockSpace = (): Space => ({
+  free: freeBytes(),
+  usedText: `${formatStorage(storage.usedGb)} / ${formatStorage(storage.capacityGb)}`,
+  percent: (storage.usedGb / storage.capacityGb) * 100,
+})
+export const quotaSpace = (quota: { used: number; limit: number } | null | undefined): Space =>
+  quota
+    ? { free: Math.max(0, quota.limit - quota.used), usedText: `${formatBytes(quota.used)} / ${formatBytes(quota.limit)}`, percent: (quota.used / quota.limit) * 100 }
+    : { free: 0, usedText: '—', percent: 100 }
+
+// Also opened by Files when the API answers 507 or quota_exceeded during an upload.
+export function SpaceDialog({ need, space, ...common }: Common & { need: number; space: Space }) {
+  return (
+    <Dialog title="Not enough space" width="w-[480px]" {...common}>
+      <div className="flex flex-col gap-[10px]">
+        <p className="text-fyp-body text-primary">
+          These files need {formatBytes(need)}, but only {formatBytes(space.free)} is left in your storage.
+        </p>
+        <div className="flex flex-col gap-[5px]">
+          <div className="flex justify-between text-fyp-secondary text-primary">
+            <span>YOUR STORAGE</span>
+            <span>{space.usedText}</span>
+          </div>
+          <div className="h-[10px] bg-secondary" aria-hidden="true">
+            <div className="h-full bg-symbol-1" style={{ width: `${Math.min(100, space.percent)}%` }} />
+          </div>
+        </div>
+        <p className="text-fyp-secondary text-secondary">Choose fewer or smaller files, then try again.</p>
+      </div>
+      <DialogFooter>
+        <button type="button" data-autofocus className={button.primary} onClick={common.onClose}>
+          OK
+        </button>
+      </DialogFooter>
+    </Dialog>
+  )
+}
+
+// API (`folderId` given; null = Home): before uploading, the quota and the
+// folder's current names are read from the backend for the space and conflict
+// checks. Replace sends PUT /api/files/{id}/content/, Keep both sends
+// conflict_action=keep_both.
 export function UploadDialog({
   path,
   user,
+  folderId,
   onClose,
   returnFocus,
 }: {
   path: string[]
   user: string
+  folderId?: number | null
   // closed while files are still uploading: the tray takes over
   onClose: (stillUploading: boolean) => void
   returnFocus?: HTMLElement | null
 }) {
   const { entries, uploads } = useSyncExternalStore(subscribe, getState)
+  const api = folderId !== undefined
   const [files, setFiles] = useState<File[]>([])
   const [step, setStep] = useState<Step>({ kind: 'pick' })
   const [replace, setReplace] = useState<string[]>([])
+  const [space, setSpace] = useState<Space>(mockSpace)
+  const [taken, setTaken] = useState<Map<string, Entry>>(new Map()) // API: names in the folder
+  const { busy, error, run } = useAction()
   const common = { returnFocus }
   const total = files.reduce((sum, f) => sum + f.size, 0)
-  const conflicts = files.filter((f) => entries.some((e) => e.kind === 'file' && e.name === f.name && samePath(e.path, path)))
+  const conflicts = api
+    ? files.filter((f) => taken.has(f.name))
+    : files.filter((f) => entries.some((e) => e.kind === 'file' && e.name === f.name && samePath(e.path, path)))
 
   function add(list: FileList | null) {
     if (!list) return
@@ -386,19 +545,40 @@ export function UploadDialog({
   }
 
   function begin(replaceNames: string[]) {
-    startUpload(
-      // Images keep a local URL so the Versions preview can show them (no API yet).
-      files.map((f) => ({ name: f.name, bytes: f.size, url: f.type.startsWith('image/') ? URL.createObjectURL(f) : undefined })),
-      path,
-      user,
-      replaceNames,
-    )
+    if (api)
+      startApiUpload(
+        files.map((file) => {
+          const hit = taken.get(file.name)
+          const replacing = !!hit && hit.kind === 'file' && replaceNames.includes(file.name)
+          return { file, replaceId: replacing ? hit.id : undefined, keepBoth: !!hit && !replacing }
+        }),
+        folderId,
+      )
+    else
+      startUpload(
+        // Images keep a local URL so the Versions preview can show them.
+        files.map((f) => ({ name: f.name, bytes: f.size, url: f.type.startsWith('image/') ? URL.createObjectURL(f) : undefined })),
+        path,
+        user,
+        replaceNames,
+      )
     setStep({ kind: 'progress' })
   }
 
-  function upload() {
-    if (total > freeBytes()) return setStep({ kind: 'space', need: total })
-    if (conflicts.length) return setStep({ kind: 'conflict', index: 0 })
+  async function upload() {
+    let found = conflicts
+    if (api) {
+      const [quota, listing] = await Promise.all([getQuota(), listFolder(folderId)])
+      const names = new Map(listing.entries.map((e) => [e.name, e]))
+      setTaken(names)
+      found = files.filter((f) => names.has(f.name))
+      // No quota set: the backend decides (it answers quota_not_configured or 507).
+      if (quota && total > quota.limit - quota.used) {
+        setSpace(quotaSpace(quota))
+        return setStep({ kind: 'space', need: total })
+      }
+    } else if (total > freeBytes()) return setStep({ kind: 'space', need: total })
+    if (found.length) return setStep({ kind: 'conflict', index: 0 })
     begin([])
   }
 
@@ -409,40 +589,15 @@ export function UploadDialog({
     else begin(names)
   }
 
-  if (step.kind === 'space') {
-    const used = Math.min(100, (storage.usedGb / storage.capacityGb) * 100)
-    return (
-      <Dialog title="Not enough space" width="w-[480px]" onClose={() => setStep({ kind: 'pick' })} {...common}>
-        <div className="flex flex-col gap-[10px]">
-          <p className="text-fyp-body text-primary">
-            These files need {formatBytes(step.need)}, but only {formatBytes(freeBytes())} is left in your storage.
-          </p>
-          <div className="flex flex-col gap-[5px]">
-            <div className="flex justify-between text-fyp-secondary text-primary">
-              <span>YOUR STORAGE</span>
-              <span>
-                {formatStorage(storage.usedGb)} / {formatStorage(storage.capacityGb)}
-              </span>
-            </div>
-            <div className="h-[10px] bg-secondary" aria-hidden="true">
-              <div className="h-full bg-symbol-1" style={{ width: `${used}%` }} />
-            </div>
-          </div>
-          <p className="text-fyp-secondary text-secondary">Choose fewer or smaller files, then try again.</p>
-        </div>
-        <DialogFooter>
-          <button type="button" data-autofocus className={button.primary} onClick={() => setStep({ kind: 'pick' })}>
-            OK
-          </button>
-        </DialogFooter>
-      </Dialog>
-    )
-  }
+  if (step.kind === 'space')
+    return <SpaceDialog need={step.need} space={space} onClose={() => setStep({ kind: 'pick' })} {...common} />
 
   if (step.kind === 'conflict') {
     const name = conflicts[step.index].name
     // Cancel goes back to the file list, so the file can be removed there.
     const back = () => setStep({ kind: 'pick' })
+    const both = api ? freeName(new Set(taken.keys()), name) : uniqueName(path, name)
+    const folderClash = api && taken.get(name)?.kind === 'folder' // a folder cannot be replaced by a file
     return (
       <Dialog title="File already exists" width="w-[480px]" onClose={back} {...common}>
         <div className="flex flex-col gap-[10px]">
@@ -450,7 +605,7 @@ export function UploadDialog({
             “{name}” already exists in {where(path)}.
           </p>
           <p className="text-fyp-secondary text-secondary">
-            Keep both saves the new file as “{uniqueName(path, name)}”. Replace overwrites the current file.
+            Keep both saves the new file as “{both}”. Replace overwrites the current file.
           </p>
         </div>
         <DialogFooter>
@@ -460,7 +615,13 @@ export function UploadDialog({
           <button type="button" className={button.secondary} onClick={() => resolve('both', step.index)}>
             Keep both
           </button>
-          <button type="button" data-autofocus className={button.primary} onClick={() => resolve('replace', step.index)}>
+          <button
+            type="button"
+            data-autofocus
+            className={button.primary}
+            disabled={folderClash}
+            onClick={() => resolve('replace', step.index)}
+          >
             Replace
           </button>
         </DialogFooter>
@@ -469,7 +630,7 @@ export function UploadDialog({
   }
 
   if (step.kind === 'progress') {
-    const done = uploads.length > 0 && uploads.every((u) => u.status === 'uploaded')
+    const done = uploads.length > 0 && uploads.every(finished)
     const finish = () => {
       clearUploads()
       onClose(false)
@@ -490,7 +651,8 @@ export function UploadDialog({
             className={button.danger}
             disabled={done}
             onClick={() => {
-              cancelUpload()
+              if (api) cancelApiUpload()
+              else cancelUpload()
               finish()
             }}
           >
@@ -527,11 +689,11 @@ export function UploadDialog({
           </ul>
         </div>
       )}
-      <DialogFooter note={protectedNote}>
+      <DialogFooter note={error ? errorNote(error) : protectedNote}>
         <button type="button" className={button.secondary} onClick={() => onClose(false)}>
           Cancel
         </button>
-        <button type="button" className={button.primary} disabled={!files.length} onClick={upload}>
+        <button type="button" className={button.primary} disabled={busy || !files.length} onClick={() => run(upload, () => {})}>
           {files.length ? `Upload ${plural(files.length, 'file')}` : 'Upload'}
         </button>
       </DialogFooter>
@@ -609,20 +771,23 @@ function ListHeader({ left, right }: { left: string; right: string }) {
   )
 }
 
-// Uploading first, then Waiting, then Uploaded at the bottom.
-const order = { uploading: 0, waiting: 1, uploaded: 2 }
+// Uploading first, then Waiting, then Uploaded (and failed) at the bottom.
+const order = { uploading: 0, waiting: 1, uploaded: 2, failed: 2 }
 const sortUploads = (uploads: Upload[]) => [...uploads].sort((a, b) => order[a.status] - order[b.status])
 
 function uploadCount(uploads: Upload[]) {
-  const finished = uploads.filter((u) => u.status === 'uploaded').length
-  return finished === uploads.length
-    ? `${plural(finished, 'file').toUpperCase()} UPLOADED`
-    : `UPLOADING ${finished + 1} OF ${uploads.length}`
+  const done = uploads.filter(finished).length
+  const failed = uploads.filter((u) => u.status === 'failed').length
+  return done === uploads.length
+    ? `${plural(done - failed, 'file').toUpperCase()} UPLOADED${failed ? ` · ${failed} FAILED` : ''}`
+    : `UPLOADING ${done + 1} OF ${uploads.length}`
 }
 
+// `note` (API) replaces the status: the backend's error, or "Saved · backup not verified".
 function UploadRow({ upload, uploadedText, bar }: { upload: Upload; uploadedText: string; bar: string }) {
   const status =
-    upload.status === 'uploaded' ? uploadedText : upload.status === 'waiting' ? 'Waiting' : `Uploading ${upload.progress}%`
+    upload.note ?? (upload.status === 'uploaded' ? uploadedText : upload.status === 'waiting' ? 'Waiting' : `Uploading ${upload.progress}%`)
+  const color = upload.status === 'failed' || upload.note ? 'text-symbol-1' : upload.status === 'uploaded' ? 'text-primary' : 'text-secondary'
   return (
     <li className="flex flex-col gap-[5px] border-b border-border py-[8px]">
       <div className="flex items-center gap-[10px]">
@@ -630,7 +795,7 @@ function UploadRow({ upload, uploadedText, bar }: { upload: Upload; uploadedText
           <Icon name={iconForName(upload.name)} />
         </span>
         <span className="min-w-0 flex-1 truncate text-fyp-body text-primary">{upload.name}</span>
-        <span className={`text-fyp-secondary ${upload.status === 'uploaded' ? 'text-primary' : 'text-secondary'}`}>{status}</span>
+        <span className={`max-w-[60%] text-right text-fyp-secondary ${color}`}>{status}</span>
       </div>
       <div className="h-[4px] bg-selected" aria-hidden="true">
         <div className={`h-full ${bar}`} style={{ width: `${upload.progress}%` }} />
@@ -647,7 +812,7 @@ export function UploadTray() {
   const { uploads } = useSyncExternalStore(subscribe, getState)
   const [collapsed, setCollapsed] = useState(false)
   if (!uploads.length) return null
-  const done = uploads.every((u) => u.status === 'uploaded')
+  const done = uploads.every(finished)
   // Full width above the bottom nav below 1024.
   const box = 'flex w-full flex-col rounded-[2px] border-t border-border bg-background p-[20px] lg:w-[400px] lg:border-l'
 
@@ -688,7 +853,8 @@ export function UploadTray() {
           </ul>
           <div className="flex justify-end">
             <button type="button" className={button.danger} onClick={() => {
-                cancelUpload()
+                if (USE_MOCKS) cancelUpload()
+                else cancelApiUpload()
                 clearUploads()
               }}
             >
