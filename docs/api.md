@@ -102,6 +102,31 @@ Protection mapping in the UI (never show Protected unless verified):
 | `verification_status: "pending"` | Pending verification (yellow) |
 | anything else | No verified copy / Unprotected (red) |
 
+## Dashboard
+
+- `GET /api/dashboard/`: `storage.primary` and `storage.redundancy` (shown as
+  Backup storage) each have `configured, available, path, total_bytes,
+  used_bytes, free_bytes, used_percent`. These are the whole disk the folder
+  is on, not Arca's own data: locally both test folders are on the same drive,
+  so both bars show the same numbers. `path` is a server path and is never
+  shown. A disk that is not configured or not available shows "Not
+  available".
+- `protection` (`percentage, protected_bytes, unprotected_bytes`) and
+  `compression` (`original_bytes, redundancy_bytes, space_saved_bytes,
+  ratio`) are all `null` with `status: "not_implemented"`. The page shows "—"
+  and "not available yet", hides the Unprotected banner, and says
+  "Protection status is not available yet." after the greeting. It already
+  uses the numbers once the backend fills them in.
+- The Unprotected files table needs a list of every unprotected file (gap
+  10), so with the API it says "The list of unprotected files is not
+  available yet." and keeps "View all in Files →". "Last integrity check" has
+  no field either.
+- `GET /api/dashboard/system/`: `cpu_percent, ram_used_bytes,
+  ram_total_bytes, ram_percent, process_uptime_seconds`. Uptime is how long the
+  backend process has run, not the machine; the System block shows it as
+  "40 min" / "5 hours" / "12 days" and the footer (every screen) as
+  "0D 00H 40M".
+
 ## Errors
 
 Bodies are `{"error": "..."}`, `{"errors": [...]}` or
@@ -162,7 +187,9 @@ Ask the backend team (Wir) before building around these:
 7. Details panel "Reason" (for example "Backup storage full") and the Files
    storage bar have no direct field. The bar can use `/api/me/quota/`.
 8. Dashboard protection %, unprotected size and compression are not
-   implemented (`null`). Do not show made-up numbers as real data.
+   implemented (`null`). Do not show made-up numbers as real data. Also
+   missing: last integrity check, machine uptime, and Arca's own usage per
+   disk (the bars show the whole disk).
 9. `/api/me/` has no role, so the account menu cannot show "Administrator".
    With the API the role line is hidden.
 10. Unprotected across all folders: `protection=unprotected` without a search

@@ -277,6 +277,22 @@ export async function getQuota() {
   }
 }
 
+// --- Dashboard ----------------------------------------------------------------
+
+// One disk. `path` is a server path and is never shown. Not configured or not
+// readable: the UI shows "Not available".
+export type Disk = { configured: boolean; available: boolean; total_bytes: number | null; used_bytes: number | null }
+export type DashboardApi = {
+  storage: { primary: Disk; redundancy: Disk } // "redundancy" is Backup storage in the UI
+  // Not implemented yet: every number is null (status "not_implemented").
+  protection: { percentage: number | null; protected_bytes: number | null; unprotected_bytes: number | null }
+  compression: { original_bytes: number | null; redundancy_bytes: number | null; space_saved_bytes: number | null; ratio: number | null }
+}
+export type SystemApi = { cpu_percent: number; ram_used_bytes: number; ram_total_bytes: number; process_uptime_seconds: number }
+
+export const getDashboard = () => api<DashboardApi>('/api/dashboard/')
+export const getSystem = async () => (await api<{ system: SystemApi }>('/api/dashboard/system/')).system
+
 // --- Files actions ----------------------------------------------------------
 // Each action tells the Files screen to reload (onFilesChanged), so the list,
 // quota and Details show what the backend now has.

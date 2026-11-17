@@ -1,8 +1,8 @@
-import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
 import { Shell, type Screen } from '../components/Shell'
-import type { User } from '../api'
+import { getDashboard, getSystem, USE_MOCKS, type DashboardApi, type Disk, type SystemApi, type User } from '../api'
 import { dashboard as data } from '../mocks/dashboard'
-import { getState, parseSize, subscribe, type FileEntry } from '../mocks/files'
+import { getState, parseSize, subscribe, type Entry, type FileEntry } from '../mocks/files'
 
 // Figma: "Bertrand - WIP" frames 99:2 (State A), 99:269 (State B), and
 // 102:1502 (account menu). Spec: docs/dashboard-spec.md.
@@ -13,10 +13,12 @@ const twoColumns = 'flex flex-col gap-[20px] md:flex-row md:gap-[50px]'
 const column = 'flex min-w-0 flex-1 flex-col gap-[5px]'
 const label = 'text-fyp-secondary text-primary uppercase'
 const link = 'hover-dim text-fyp-secondary text-primary underline'
+const NONE = '—'
 
 function formatSize(gb: number) {
   return gb < 1 ? `${Math.round(gb * 1000)} MB` : `${+gb.toFixed(1)} GB`
 }
+const bytes = (n: number) => formatSize(n / 1e9)
 
 // Never round an incomplete protection up to "100%".
 function formatProtection(percent: number) {
@@ -30,6 +32,113 @@ function greeting(hour: number) {
   return 'Good evening'
 }
 
+// 2313 s → "38 min", 20 000 s → "5 hours", 1 100 000 s → "12 days".
+function formatDuration(seconds: number) {
+  if (seconds >= 86400) return `${Math.floor(seconds / 86400)} days`
+  if (seconds >= 3600) return `${Math.floor(seconds / 3600)} hours`
+  return `${Math.floor(seconds / 60)} min`
+}
+
+type Bar = { used: string; capacity: string; percent: number | null; full: boolean } // percent null: not available
+type UnprotectedRow = { name: string; type: string; size: string; reason: string }
+
+// Everything the page shows, as text. Built from the mocks or from the API.
+type View = {
+  status: string // after the greeting
+  unprotectedSize: string | null // banner; null: no banner
+  protection: string
+  protectionSub: string
+  integrity: string
+  savings: string
+  savingsSub: string
+  primary: Bar
+  backup: Bar
+  compression: [original: string, physical: string, ratio: string, savings: string]
+  system: [cpu: string, ram: string, uptime: string]
+  unprotected: UnprotectedRow[] | null // null: not available
+}
+
+// Mocks: unprotected files come from the Files mock, so the two screens agree
+// (Bertrand, 2026-10-29). Pending verification counts as Unprotected.
+function mockView(entries: Entry[]): View {
+  const files = entries
+    .filter((e): e is FileEntry => e.kind === 'file' && e.protection !== 'protected')
+    .map((f) => ({ name: f.name, type: f.type, sizeGb: parseSize(f.size) / 1e9, reason: f.reason }))
+  // Protection counts original bytes with a verified backup copy, never compressed size.
+  const unprotectedGb = files.reduce((sum, f) => sum + f.sizeGb, 0)
+  const protectedGb = data.totalOriginalGb - unprotectedGb
+  const protection = data.totalOriginalGb ? (protectedGb / data.totalOriginalGb) * 100 : 100
+  const savings = formatSize(protectedGb - data.physicalBackupGb)
+  const ratio = data.physicalBackupGb ? `${(protectedGb / data.physicalBackupGb).toFixed(2)}×` : NONE
+  const bar = (usedGb: number, capacityGb: number): Bar => ({
+    used: formatSize(usedGb),
+    capacity: formatSize(capacityGb),
+    percent: Math.min(100, (usedGb / capacityGb) * 100),
+    full: usedGb >= capacityGb,
+  })
+  return {
+    status: files.length ? `${formatSize(unprotectedGb)} needs attention.` : 'All files are protected.',
+    unprotectedSize: files.length ? formatSize(unprotectedGb) : null,
+    protection: formatProtection(protection),
+    protectionSub: `${formatSize(protectedGb)} / ${formatSize(data.totalOriginalGb)} Protected`,
+    integrity: `Last integrity check: ${data.lastIntegrityCheck} · ${data.integrityErrors} errors`,
+    savings,
+    savingsSub: `Compression ratio ${ratio}`,
+    primary: bar(data.totalOriginalGb, data.primaryCapacityGb),
+    backup: bar(data.physicalBackupGb, data.backupCapacityGb),
+    compression: [formatSize(protectedGb), formatSize(data.physicalBackupGb), ratio, savings],
+    system: [data.system.cpu, data.system.ram, data.system.uptime],
+    // The Dashboard previews only the largest unprotected files; the full list is in Files.
+    unprotected: [...files]
+      .sort((a, b) => b.sizeGb - a.sizeGb)
+      .slice(0, 3)
+      .map((f) => ({ ...f, size: formatSize(f.sizeGb) })),
+  }
+}
+
+// API: GET /api/dashboard/ and /api/dashboard/system/. Protection and
+// compression are null (not implemented in the backend yet), so they read
+// "not available"; mock numbers are never shown as real data. Before the
+// answers arrive every value is "—".
+function apiView(d: DashboardApi | null, s: SystemApi | null): View {
+  const p = d?.protection
+  const c = d?.compression
+  const disk = (disk: Disk | undefined): Bar =>
+    disk?.configured && disk.available && disk.total_bytes && disk.used_bytes !== null
+      ? {
+          used: bytes(disk.used_bytes),
+          capacity: bytes(disk.total_bytes),
+          percent: Math.min(100, (disk.used_bytes / disk.total_bytes) * 100),
+          full: disk.used_bytes >= disk.total_bytes,
+        }
+      : { used: d ? 'Not available' : NONE, capacity: '', percent: null, full: false }
+  const unprotected = p?.unprotected_bytes ?? null
+  const known = p?.protected_bytes != null && unprotected !== null
+  const savings = c?.space_saved_bytes != null ? bytes(c.space_saved_bytes) : NONE
+  const ratio = c?.ratio != null ? `${c.ratio.toFixed(2)}×` : NONE
+  return {
+    status: unprotected === null ? 'Protection status is not available yet.' : unprotected ? `${bytes(unprotected)} needs attention.` : 'All files are protected.',
+    unprotectedSize: unprotected ? bytes(unprotected) : null,
+    protection: p?.percentage != null ? formatProtection(p.percentage) : NONE,
+    protectionSub: known ? `${bytes(p!.protected_bytes!)} / ${bytes(p!.protected_bytes! + unprotected)} Protected` : 'Not available yet',
+    integrity: 'Last integrity check: not available yet',
+    savings,
+    savingsSub: c?.ratio != null ? `Compression ratio ${ratio}` : 'Compression ratio not available yet',
+    primary: disk(d?.storage.primary),
+    backup: disk(d?.storage.redundancy),
+    compression: [
+      c?.original_bytes != null ? bytes(c.original_bytes) : NONE,
+      c?.redundancy_bytes != null ? bytes(c.redundancy_bytes) : NONE,
+      ratio,
+      savings,
+    ],
+    system: s
+      ? [`${Math.round(s.cpu_percent)}%`, `${(s.ram_used_bytes / 1e9).toFixed(1)} / ${(s.ram_total_bytes / 1e9).toFixed(1)} GB`, formatDuration(s.process_uptime_seconds)]
+      : [NONE, NONE, NONE],
+    unprotected: null, // the API has no list of every unprotected file yet (docs/api.md, gap 10)
+  }
+}
+
 type DashboardProps = {
   user: User
   onLogout: () => void
@@ -40,26 +149,20 @@ type DashboardProps = {
 
 export function Dashboard({ user, onLogout, onNavigate, onOpenUnprotected, onUpload }: DashboardProps) {
   const [hour] = useState(() => new Date().getHours())
-  // Unprotected files come from the Files mock, so the two screens agree
-  // (Bertrand, 2026-10-29). Pending verification counts as Unprotected.
   const { entries } = useSyncExternalStore(subscribe, getState)
-  const unprotectedFiles = entries
-    .filter((e): e is FileEntry => e.kind === 'file' && e.protection !== 'protected')
-    .map((f) => ({ name: f.name, type: f.type, sizeGb: parseSize(f.size) / 1e9, reason: f.reason }))
+  const [dashboardApi, setDashboardApi] = useState<DashboardApi | null>(null)
+  const [systemApi, setSystemApi] = useState<SystemApi | null>(null)
+  useEffect(() => {
+    if (USE_MOCKS) return
+    getDashboard().then(setDashboardApi, () => {})
+    getSystem().then(setSystemApi, () => {})
+  }, [])
+  const view = USE_MOCKS ? mockView(entries) : apiView(dashboardApi, systemApi)
+
   function openUnprotected(e: MouseEvent) {
     e.preventDefault()
     onOpenUnprotected()
   }
-  // Protection counts original bytes with a verified backup copy, never compressed size.
-  const unprotectedGb = unprotectedFiles.reduce((sum, f) => sum + f.sizeGb, 0)
-  const protectedOriginalGb = data.totalOriginalGb - unprotectedGb
-  const protection = data.totalOriginalGb ? (protectedOriginalGb / data.totalOriginalGb) * 100 : 100
-  const allProtected = unprotectedFiles.length === 0
-  const savingsGb = protectedOriginalGb - data.physicalBackupGb
-  const ratio = data.physicalBackupGb ? `${(protectedOriginalGb / data.physicalBackupGb).toFixed(2)}×` : '—'
-  const backupFull = data.physicalBackupGb >= data.backupCapacityGb
-  // The Dashboard previews only the largest unprotected files; the full list is in Files.
-  const largestUnprotected = [...unprotectedFiles].sort((a, b) => b.sizeGb - a.sizeGb).slice(0, 3)
 
   return (
     <Shell active="home" user={user} uptime={data.statusUptime} onLogout={onLogout} onNavigate={onNavigate} onUpload={onUpload} fit>
@@ -67,20 +170,17 @@ export function Dashboard({ user, onLogout, onNavigate, onOpenUnprotected, onUpl
         <span className="text-fyp-body text-primary">01</span>
         <h1 className="text-fyp-title text-primary">Dashboard</h1>
         <p className="text-fyp-secondary text-secondary">
-          {greeting(hour)}, {user.username}.{' '}
-          {allProtected ? 'All files are protected.' : `${formatSize(unprotectedGb)} needs attention.`}
+          {greeting(hour)}, {user.username}. {view.status}
         </p>
       </section>
 
-      {!allProtected && (
+      {view.unprotectedSize && (
         <section className={block}>
           <div
             role="alert"
             className="flex flex-wrap items-center justify-between gap-[10px] border-l-[6px] border-symbol-1 bg-selected py-[8px] pr-[10px] pl-[16px]"
           >
-            <span className="text-fyp-body text-primary">
-              {formatSize(unprotectedGb)} Unprotected — no verified backup copy
-            </span>
+            <span className="text-fyp-body text-primary">{view.unprotectedSize} Unprotected — no verified backup copy</span>
             <a href="#" className={link} onClick={openUnprotected}>
               View unprotected data →
             </a>
@@ -91,63 +191,57 @@ export function Dashboard({ user, onLogout, onNavigate, onOpenUnprotected, onUpl
       <section className={`${block} ${twoColumns}`}>
         <div className={column}>
           <h2 className={label}>Protection</h2>
-          <p className="text-fyp-title text-primary">{formatProtection(protection)}</p>
-          <p className="text-fyp-secondary text-secondary">
-            {formatSize(protectedOriginalGb)} / {formatSize(data.totalOriginalGb)} Protected
-          </p>
-          <p className="text-fyp-secondary text-secondary">
-            Last integrity check: {data.lastIntegrityCheck} · {data.integrityErrors} errors
-          </p>
+          <p className="text-fyp-title text-primary">{view.protection}</p>
+          <p className="text-fyp-secondary text-secondary">{view.protectionSub}</p>
+          <p className="text-fyp-secondary text-secondary">{view.integrity}</p>
         </div>
         <div className={column}>
           <h2 className={label}>Storage savings</h2>
-          <p className="text-fyp-title text-primary">{formatSize(savingsGb)}</p>
-          <p className="text-fyp-secondary text-secondary">Compression ratio {ratio}</p>
+          <p className="text-fyp-title text-primary">{view.savings}</p>
+          <p className="text-fyp-secondary text-secondary">{view.savingsSub}</p>
         </div>
       </section>
 
       <section className={`${block} ${twoColumns}`}>
-        <CapacityBar title="Primary storage" usedGb={data.totalOriginalGb} capacityGb={data.primaryCapacityGb} />
-        <CapacityBar
-          title="Backup storage"
-          usedGb={data.physicalBackupGb}
-          capacityGb={data.backupCapacityGb}
-          full={backupFull}
-        />
+        <CapacityBar title="Primary storage" bar={view.primary} />
+        <CapacityBar title="Backup storage" bar={view.backup} />
       </section>
 
       <section className={`${block} ${twoColumns}`}>
         <div className={column}>
           <h2 className={label}>Compression</h2>
-          <DetailRow name="Original protected">{formatSize(protectedOriginalGb)}</DetailRow>
-          <DetailRow name="Physical backup">{formatSize(data.physicalBackupGb)}</DetailRow>
-          <DetailRow name="Compression ratio">{ratio}</DetailRow>
-          <DetailRow name="Storage savings">{formatSize(savingsGb)}</DetailRow>
+          <DetailRow name="Original protected">{view.compression[0]}</DetailRow>
+          <DetailRow name="Physical backup">{view.compression[1]}</DetailRow>
+          <DetailRow name="Compression ratio">{view.compression[2]}</DetailRow>
+          <DetailRow name="Storage savings">{view.compression[3]}</DetailRow>
         </div>
         <div className={column}>
           <h2 className={label}>System</h2>
-          <DetailRow name="CPU">{data.system.cpu}</DetailRow>
-          <DetailRow name="RAM">{data.system.ram}</DetailRow>
-          <DetailRow name="Uptime">{data.system.uptime}</DetailRow>
+          <DetailRow name="CPU">{view.system[0]}</DetailRow>
+          <DetailRow name="RAM">{view.system[1]}</DetailRow>
+          <DetailRow name="Uptime">{view.system[2]}</DetailRow>
         </div>
       </section>
 
       <section className={`${block} flex flex-col gap-[5px]`}>
         <div className="flex items-center justify-between gap-[10px]">
           <h2 className={label}>Unprotected files</h2>
-          {unprotectedFiles.length > 0 && (
+          {/* API: always shown, the list itself is not available here yet. */}
+          {(view.unprotected === null || view.unprotected.length > 0) && (
             <a href="#" className={link} onClick={openUnprotected}>
               View all in Files →
             </a>
           )}
         </div>
-        {unprotectedFiles.length === 0 ? (
+        {view.unprotected === null ? (
+          <p className="text-fyp-secondary text-secondary">The list of unprotected files is not available yet.</p>
+        ) : view.unprotected.length === 0 ? (
           <p className="text-fyp-secondary text-secondary">All files are protected. Nothing to fix.</p>
         ) : (
           <div role="table" aria-label="Unprotected files">
             <TableRow header cells={['Name', 'Type', 'Size', 'Reason']} />
-            {largestUnprotected.map((file) => (
-              <TableRow key={file.name} cells={[file.name, file.type, formatSize(file.sizeGb), file.reason]} />
+            {view.unprotected.map((file) => (
+              <TableRow key={file.name} cells={[file.name, file.type, file.size, file.reason]} />
             ))}
           </div>
         )}
@@ -156,31 +250,20 @@ export function Dashboard({ user, onLogout, onNavigate, onOpenUnprotected, onUpl
   )
 }
 
-function CapacityBar({
-  title,
-  usedGb,
-  capacityGb,
-  full = false,
-}: {
-  title: string
-  usedGb: number
-  capacityGb: number
-  full?: boolean
-}) {
-  const percent = Math.min(100, (usedGb / capacityGb) * 100)
+function CapacityBar({ title, bar }: { title: string; bar: Bar }) {
   return (
     <div className={column}>
       <h2 className={label}>{title}</h2>
       <div className="flex justify-between gap-[10px] text-fyp-secondary text-primary">
-        <span>
-          {formatSize(usedGb)} / {formatSize(capacityGb)}
-        </span>
-        <span>
-          {Math.round(percent)}%{full && ' · Full'}
-        </span>
+        <span>{bar.capacity ? `${bar.used} / ${bar.capacity}` : bar.used}</span>
+        {bar.percent !== null && (
+          <span>
+            {Math.round(bar.percent)}%{bar.full && ' · Full'}
+          </span>
+        )}
       </div>
       <div className="h-[10px] bg-secondary" aria-hidden="true">
-        <div className={`h-full ${full ? 'bg-symbol-1' : 'bg-primary'}`} style={{ width: `${percent}%` }} />
+        <div className={`h-full ${bar.full ? 'bg-symbol-1' : 'bg-primary'}`} style={{ width: `${bar.percent ?? 0}%` }} />
       </div>
     </div>
   )

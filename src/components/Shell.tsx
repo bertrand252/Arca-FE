@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { User } from '../api'
+import { getSystem, USE_MOCKS, type User } from '../api'
 import { UploadTray } from '../pages/FilesDialogs'
 import { ArcaSidebarLogo } from './ArcaLogo'
 import { Icon, type IconName } from './icons'
@@ -246,9 +246,21 @@ function TopBar({
   )
 }
 
+// 200 000 s → "2D 07H 33M", the footer's format.
+export function formatUptime(seconds: number) {
+  const pad = (n: number) => String(Math.floor(n)).padStart(2, '0')
+  return `${Math.floor(seconds / 86400)}D ${pad((seconds % 86400) / 3600)}H ${pad((seconds % 3600) / 60)}M`
+}
+
 // Not sticky: it sits after the content, at the bottom of the window when the
 // page is shorter than the window.
-function Footer({ uptime }: { uptime: string }) {
+// `uptime` is the mock value; with the API it is the backend process uptime
+// from GET /api/dashboard/system/ (the API has no machine uptime).
+function Footer({ uptime: mockUptime }: { uptime: string }) {
+  const [uptime, setUptime] = useState(USE_MOCKS ? mockUptime : '—')
+  useEffect(() => {
+    if (!USE_MOCKS) getSystem().then((s) => setUptime(formatUptime(s.process_uptime_seconds)), () => {})
+  }, [])
   return (
     // Below 1024 the two groups stack.
     <footer className="flex flex-col items-start gap-[8px] border-t border-border px-[16px] pt-[18px] pb-[28px] font-sans text-[12px] leading-[15px] font-normal text-secondary lg:flex-row lg:items-center lg:justify-between lg:px-[30px] lg:pb-[28px]">
