@@ -8,6 +8,7 @@ import {
   formatDate,
   getState,
   nextUploadId,
+  queuedWith,
   setNoSpace,
   setUploads,
   type FileEntry,
@@ -322,8 +323,8 @@ export async function restoreFile(id: number) {
 // --- Upload queue -------------------------------------------------------------
 // One file per request, one at a time. XMLHttpRequest because fetch has no
 // upload progress. The answer comes only after the backend's backup attempt,
-// so a row can sit at 100% for a moment. Progress shows in the same dialog and
-// tray as the mocks (src/mocks/files.ts holds the rows).
+// so a row can sit at 100% for a moment. Progress shows in the upload tray,
+// like the mocks (src/mocks/files.ts holds the rows).
 
 type Job = { upload: Upload; file: File; folderId: number | null; replaceId?: number; keepBoth: boolean }
 let queue: Job[] = []
@@ -367,15 +368,21 @@ export function startApiUpload(items: { file: File; replaceId?: number; keepBoth
     folderId,
     upload: { id: nextUploadId(), name: item.file.name, bytes: item.file.size, progress: 0, status: 'waiting' },
   }))
-  queue = jobs
+  // Files chosen while others are still uploading join the same queue (the
+  // dialog closes right away, so this happens). It lives at module level, so
+  // it keeps running when the user switches screens.
+  queue.push(...jobs)
   setNoSpace(null)
-  setUploads(jobs.map((j) => j.upload))
-  void runQueue(jobs)
+  setUploads(queuedWith(jobs.map((j) => j.upload)))
+  if (!running) void runQueue()
 }
 
-async function runQueue(jobs: Job[]) {
-  for (const [i, job] of jobs.entries()) {
-    if (queue !== jobs) return // cancelled
+let running = false
+
+async function runQueue() {
+  running = true
+  while (queue.length) {
+    const job = queue[0]
     const id = job.upload.id
     patchUpload(id, { status: 'uploading' })
     try {
@@ -385,21 +392,20 @@ async function runQueue(jobs: Job[]) {
       patchUpload(id, { status: 'uploaded', progress: 100, note: warning ? 'Saved · backup not verified' : undefined })
       changed()
     } catch (error) {
-      if (queue !== jobs) return // cancelled: the row is already gone
+      if (queue[0] !== job) continue // cancelled: the row is already gone
       const noSpace = isNoSpace(error)
       patchUpload(id, { status: 'failed', note: noSpace ? 'Not enough space' : error instanceof Error ? error.message : 'Upload failed' })
       const lost = error instanceof ApiError && (error.status === 401 || error.status === 403)
       if (noSpace || lost) {
         // Stop: the rest would fail the same way.
-        const rest = jobs.slice(i + 1)
-        for (const r of rest) patchUpload(r.upload.id, { status: 'failed', note: 'Not uploaded' })
-        if (noSpace) setNoSpace([job, ...rest].reduce((sum, j) => sum + j.file.size, 0))
+        for (const rest of queue.slice(1)) patchUpload(rest.upload.id, { status: 'failed', note: 'Not uploaded' })
+        if (noSpace) setNoSpace(queue.reduce((sum, j) => sum + j.file.size, 0))
         queue = []
-        return
       }
     }
+    if (queue[0] === job) queue.shift()
   }
-  queue = []
+  running = false
 }
 
 // Cancel Upload: stops the file being sent and drops the waiting ones; files

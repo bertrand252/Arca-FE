@@ -50,7 +50,6 @@ import {
   RenameDialog,
   SpaceDialog,
   UploadDialog,
-  UploadTray,
 } from './FilesDialogs'
 
 // Figma: Seann's "Main Page", section "Website" (Files 278:2673, 261:1853,
@@ -410,7 +409,6 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
         />
       }
       panel={details && <DetailsPanel file={details} onClose={() => setDetailsKey(null)} />}
-      tray={!uploadOpen && <UploadTray />}
     >
       <div className="flex min-h-0 flex-1 flex-col">
         {/* Title; "FILES / VERSIONS" while the Versions sub-page is open (328:3). */}

@@ -221,7 +221,7 @@ dialog for the selection, and each menu item opens its dialog.
 | Upload files | 179:175, 179:850, 179:482 | Empty, dragging, ready (list with ×, "Upload N files") |
 | Not enough space | 179:990 | Usage bar in FYP/Symbol_1, OK |
 | File already exists | 179:974 | Cancel / Keep Both / Replace |
-| Upload progress | 179:811 | Bars FYP/Primary, "Uploaded · backup in progress", Cancel upload / Done |
+| ~~Upload progress~~ | 179:811 | Not used since 2026-11-17: the progress shows in the upload tray |
 
 Decisions (Bertrand, 2026-10-15):
 
@@ -237,16 +237,29 @@ Decisions (Bertrand, 2026-10-15):
   with no backup copy says "This file has no backup copy." and "It cannot be
   restored after you delete it." The 179:899 frame still says "Use it
   wisely."
-- **Download** does not transfer anything yet (no API); the button closes the
-  dialog.
+- **Download** (mocks) does not transfer anything; the button closes the
+  dialog. With the API it downloads (docs/api.md).
 - **File already exists → Cancel** returns to the file list of the Upload
   dialog, so the file can be removed there.
 
+### Upload flow (Bertrand, 2026-11-17)
+
+- Upload files dialog: pick files, press Upload; the "Not enough space" and
+  "File already exists" steps come first when needed. Then the dialog closes
+  right away and the upload tray shows the progress. There is no progress
+  dialog any more (179:811 is not used).
+- The tray is part of the shell, so it shows on every screen (Dashboard too)
+  while uploads run or just finished, and uploads keep running when the user
+  switches screens.
+- Files chosen while others are still uploading join the same queue and the
+  same tray list. Once every file is finished, the next upload starts a new
+  list.
+
 ### Upload tray (287:775, 291:5604, 291:5974)
 
-- Shown when the progress dialog is closed with × while files are still
-  uploading. 400 wide, docked bottom-right right above the footer, 1px
-  FYP/Border on top and left only, padding 20, gap 10.
+- Shown as soon as an upload starts, on every screen. 400 wide, docked
+  bottom-right right above the footer, 1px FYP/Border on top and left only,
+  padding 20, gap 10.
 - Header "UPLOADING X OF N" and a 15 × 15 caret button (˅ collapse, ˄
   expand). No × while uploading.
 - List: rows 46 high (name, status, 4 high bar in FYP/Symbol_1 on
@@ -257,6 +270,12 @@ Decisions (Bertrand, 2026-10-15):
   high).
 - When every file is done: "N FILES UPLOADED", "×", and "Backup
   verification is in progress." (95 high).
+- API only, no frame yet: a file the backend refused shows its message in red
+  in its row ("Not enough space", a name conflict, …), and a file saved
+  without a verified backup copy shows "Saved · backup not verified". When
+  such rows exist, the done state reads "N FILES UPLOADED · M FAILED" and
+  keeps those rows under the header instead of the "Backup verification…"
+  line. "Not enough space" from the backend also opens that pop-up.
 - Uploaded files appear in the list as Pending verification (yellow), never
   Protected.
 

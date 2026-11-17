@@ -283,23 +283,25 @@ export function deleteEntry(entry: Entry) {
 // folder as Pending verification: it is never Protected until its backup copy
 // is verified.
 
-let uploadFolder: string[] = []
-let uploadUser = ''
-let replaceNames = new Set<string>()
+// Where each upload goes; uploads started later join the running queue.
+const uploadTarget = new Map<number, { folder: string[]; user: string; replace: boolean }>()
 let timer: ReturnType<typeof setInterval> | undefined
 let nextId = 1
 
+// New files join the queue while it runs; once everything is finished the
+// tray's list starts again with the new files.
+export const queuedWith = (uploads: Upload[]) => (state.uploads.every(finished) ? uploads : [...state.uploads, ...uploads])
+
 export function startUpload(files: { name: string; bytes: number; url?: string }[], folder: string[], user: string, replace: string[]) {
-  uploadFolder = folder
-  uploadUser = user
-  replaceNames = new Set(replace)
-  set({ uploads: files.map((f) => ({ ...f, id: nextId++, progress: 0, status: 'waiting' })) })
+  const added: Upload[] = files.map((f) => ({ ...f, id: nextId++, progress: 0, status: 'waiting' }))
+  for (const u of added) uploadTarget.set(u.id, { folder, user, replace: replace.includes(u.name) })
+  set({ uploads: queuedWith(added) })
   clearInterval(timer)
   timer = setInterval(tick, 100)
 }
 
 function tick() {
-  const current = state.uploads.find((u) => u.status !== 'uploaded')
+  const current = state.uploads.find((u) => !finished(u))
   if (!current) {
     clearInterval(timer)
     return
@@ -313,7 +315,7 @@ function tick() {
 }
 
 function addUploadedFile(upload: Upload) {
-  const replacing = replaceNames.has(upload.name)
+  const { folder: uploadFolder, user: uploadUser, replace: replacing } = uploadTarget.get(upload.id)!
   const old = state.entries.find((e) => e.kind === 'file' && e.name === upload.name && samePath(e.path, uploadFolder))
   const ext = upload.name.includes('.') ? upload.name.split('.').pop()!.toUpperCase() : 'File'
   // Replace adds a version to the existing file.
@@ -358,7 +360,9 @@ export function setNoSpace(noSpace: number | null) {
   set({ noSpace })
 }
 export const nextUploadId = () => nextId++
-export const finished = (u: Upload) => u.status === 'uploaded' || u.status === 'failed'
+export function finished(u: Upload) {
+  return u.status === 'uploaded' || u.status === 'failed'
+}
 
 // --- Formatting -------------------------------------------------------------
 

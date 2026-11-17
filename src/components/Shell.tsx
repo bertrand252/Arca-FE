@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { User } from '../api'
+import { UploadTray } from '../pages/FilesDialogs'
 import { ArcaSidebarLogo } from './ArcaLogo'
 import { Icon, type IconName } from './icons'
 
@@ -27,7 +28,6 @@ type ShellProps = {
   search?: ReactNode // left side of the top bar (Files)
   padY?: string // Main's top/bottom padding: 25 (Dashboard), 22 (Seann's Files frames)
   panel?: ReactNode // right of Main, full height (Files Details panel)
-  tray?: ReactNode // docked bottom-right, right above the footer (Files upload tray)
   // The page is exactly the window height (no page scroll); Main scrolls
   // inside if it ever overflows. Dashboard and Files use it.
   fit?: boolean
@@ -45,7 +45,6 @@ export function Shell({
   search,
   padY = 'lg:py-[25px]',
   panel,
-  tray,
   fit,
   mainLine,
   children,
@@ -89,7 +88,11 @@ export function Shell({
             {children}
           </main>
           {panel}
-          {tray && <div className="fixed inset-x-0 bottom-0 z-30 lg:absolute lg:inset-x-auto lg:right-0 lg:bottom-0">{tray}</div>}
+          {/* The upload tray on every screen, so uploads stay visible (and keep
+              running: their queue is outside React) after switching screens. */}
+          <div className="fixed inset-x-0 bottom-0 z-30 lg:absolute lg:inset-x-auto lg:right-0 lg:bottom-0">
+            <UploadTray />
+          </div>
         </div>
       </div>
       <Footer uptime={uptime} />

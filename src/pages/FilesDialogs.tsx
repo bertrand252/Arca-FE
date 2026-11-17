@@ -464,7 +464,7 @@ function ListRow({ icon, name, children }: { icon: IconName; name: string; child
 
 const protectedNote = 'Files are protected only after a backup copy is verified.'
 
-type Step = { kind: 'pick' } | { kind: 'space'; need: number } | { kind: 'conflict'; index: number } | { kind: 'progress' }
+type Step = { kind: 'pick' } | { kind: 'space'; need: number } | { kind: 'conflict'; index: number }
 
 // "Not enough space" numbers: the mock storage, or the API quota (null: no quota set).
 type Space = { free: number; usedText: string; percent: number }
@@ -506,6 +506,9 @@ export function SpaceDialog({ need, space, ...common }: Common & { need: number;
   )
 }
 
+// Pick files, then the space and conflict steps; once the upload starts the
+// dialog closes and the progress shows in the upload tray on every screen
+// (Bertrand, 2026-11-17: no progress dialog).
 // API (`folderId` given; null = Home): before uploading, the quota and the
 // folder's current names are read from the backend for the space and conflict
 // checks. Replace sends PUT /api/files/{id}/content/, Keep both sends
@@ -520,11 +523,10 @@ export function UploadDialog({
   path: string[]
   user: string
   folderId?: number | null
-  // closed while files are still uploading: the tray takes over
-  onClose: (stillUploading: boolean) => void
+  onClose: () => void
   returnFocus?: HTMLElement | null
 }) {
-  const { entries, uploads } = useSyncExternalStore(subscribe, getState)
+  const { entries } = useSyncExternalStore(subscribe, getState)
   const api = folderId !== undefined
   const [files, setFiles] = useState<File[]>([])
   const [step, setStep] = useState<Step>({ kind: 'pick' })
@@ -562,7 +564,7 @@ export function UploadDialog({
         user,
         replaceNames,
       )
-    setStep({ kind: 'progress' })
+    onClose() // the tray shows the progress
   }
 
   async function upload() {
@@ -629,45 +631,8 @@ export function UploadDialog({
     )
   }
 
-  if (step.kind === 'progress') {
-    const done = uploads.length > 0 && uploads.every(finished)
-    const finish = () => {
-      clearUploads()
-      onClose(false)
-    }
-    return (
-      <Dialog title="Upload files" width="w-[640px]" onClose={() => (done ? finish() : onClose(true))} {...common}>
-        <div className="flex min-h-0 flex-col">
-          <ListHeader left={uploadCount(uploads)} right={formatBytes(total)} />
-          <ul className="scrollbar-fyp max-h-[230px] overflow-y-auto">
-            {sortUploads(uploads).map((u) => (
-              <UploadRow key={u.id} upload={u} uploadedText="Uploaded · backup in progress" bar="bg-primary" />
-            ))}
-          </ul>
-        </div>
-        <DialogFooter note="Uploads continue if you close this window.">
-          <button
-            type="button"
-            className={button.danger}
-            disabled={done}
-            onClick={() => {
-              if (api) cancelApiUpload()
-              else cancelUpload()
-              finish()
-            }}
-          >
-            Cancel upload
-          </button>
-          <button type="button" className={button.primary} disabled={!done} onClick={finish}>
-            Done
-          </button>
-        </DialogFooter>
-      </Dialog>
-    )
-  }
-
   return (
-    <Dialog title="Upload files" width="w-[640px]" onClose={() => onClose(false)} {...common}>
+    <Dialog title="Upload files" width="w-[640px]" onClose={onClose} {...common}>
       <DropZone compact={files.length > 0} onFiles={add} />
       {files.length > 0 && (
         <div className="flex min-h-0 flex-col">
@@ -690,7 +655,7 @@ export function UploadDialog({
         </div>
       )}
       <DialogFooter note={error ? errorNote(error) : protectedNote}>
-        <button type="button" className={button.secondary} onClick={() => onClose(false)}>
+        <button type="button" className={button.secondary} onClick={onClose}>
           Cancel
         </button>
         <button type="button" className={button.primary} disabled={busy || !files.length} onClick={() => run(upload, () => {})}>
@@ -805,8 +770,9 @@ function UploadRow({ upload, uploadedText, bar }: { upload: Upload; uploadedText
 }
 
 // --- Upload tray (287:775 open, 291:5604 collapsed, 291:5974 complete) ------
-// Docked bottom-right above the footer once the progress dialog is closed.
-// No × while uploading: it can only be collapsed.
+// Rendered by the Shell on every screen as soon as an upload starts (the
+// Upload dialog closes right away; Bertrand, 2026-11-17), docked bottom-right
+// above the footer. No × while uploading: it can only be collapsed.
 
 export function UploadTray() {
   const { uploads } = useSyncExternalStore(subscribe, getState)
@@ -816,7 +782,10 @@ export function UploadTray() {
   // Full width above the bottom nav below 1024.
   const box = 'flex w-full flex-col rounded-[2px] border-t border-border bg-background p-[20px] lg:w-[400px] lg:border-l'
 
-  if (done)
+  if (done) {
+    // API only: with a failed file or an unverified backup the rows stay, so
+    // their messages can still be read (no frame for this case yet).
+    const problems = uploads.filter((u) => u.note)
     return (
       <section aria-label="Uploads" className={`${box} gap-[5px]`}>
         <div className="flex items-center justify-between gap-[15px]">
@@ -825,9 +794,18 @@ export function UploadTray() {
             ×
           </button>
         </div>
-        <p className="text-fyp-secondary text-secondary">Backup verification is in progress.</p>
+        {problems.length ? (
+          <ul className="scrollbar-tray max-h-[138px] overflow-y-auto">
+            {problems.map((u) => (
+              <UploadRow key={u.id} upload={u} uploadedText="Uploaded" bar="bg-symbol-1" />
+            ))}
+          </ul>
+        ) : (
+          <p className="text-fyp-secondary text-secondary">Backup verification is in progress.</p>
+        )}
       </section>
     )
+  }
 
   return (
     <section aria-label="Uploads" className={`${box} gap-[10px]`}>
