@@ -135,7 +135,7 @@ function apiView(d: DashboardApi | null, s: SystemApi | null): View {
     system: s
       ? [`${Math.round(s.cpu_percent)}%`, `${(s.ram_used_bytes / 1e9).toFixed(1)} / ${(s.ram_total_bytes / 1e9).toFixed(1)} GB`, formatDuration(s.process_uptime_seconds)]
       : [NONE, NONE, NONE],
-    unprotected: null, // the API has no list of every unprotected file yet (docs/api.md, gap 10)
+    unprotected: null, // the API has no list of every unprotected file yet (docs/api.md, gap 8)
   }
 }
 

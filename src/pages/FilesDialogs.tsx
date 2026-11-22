@@ -174,7 +174,8 @@ export function RenameDialog({ entry, onRename, ...common }: Common & { entry: E
 export function MoveDialog({ entry, onMove, ...common }: Common & { entry: Entry; onMove?: (folderId: number | null) => Promise<void> }) {
   const { entries } = useSyncExternalStore(subscribe, getState)
   const api = !!onMove
-  const from = entry.kind === 'file' ? (entry.folderId ?? null) : null // API: the item's own folder
+  // API: the folder the item is in (a file's folder, a folder's parent).
+  const from = (entry.kind === 'file' ? entry.folderId : entry.parentId) ?? null
   const [path, setPath] = useState(entry.path) // mocks
   const [at, setAt] = useState<number | null>(from) // API
   const [listing, setListing] = useState<{ breadcrumbs: Breadcrumb[]; folders: Folder[] } | null>(null)
@@ -197,8 +198,10 @@ export function MoveDialog({ entry, onMove, ...common }: Common & { entry: Entry
     ? (listing?.breadcrumbs ?? [{ id: null, name: 'Home' }])
     : ['Home', ...path].map((name) => ({ name }))
   const here = api ? crumbs.slice(1).map((c) => c.name) : path
+  // A folder is never offered as its own destination; its subfolders cannot be
+  // reached either, since the dialog cannot open it.
   const folders = api
-    ? (listing?.folders ?? [])
+    ? (listing?.folders ?? []).filter((f) => !(entry.kind === 'folder' && f.id === entry.id))
     : entries.filter((e): e is Folder => e.kind === 'folder' && samePath(e.path, path) && e !== entry)
   const destination = selected ? childPath(selected) : here
   const destinationId = selected ? (selected.id ?? null) : at
@@ -269,10 +272,13 @@ export function MoveDialog({ entry, onMove, ...common }: Common & { entry: Entry
 // Deleting keeps the backup copy, and a file can be restored only once; after
 // that restore its backup copy is removed (Bertrand, 2026-10-08 and
 // 2026-10-15). A file with no backup copy cannot be restored at all.
+// A folder is restored with everything inside, and that uses up the one
+// restore of each file in it (backend rule, 2026-11-12).
+const folderRestoreNote = 'Restoring the folder uses up the one restore of every file inside it.'
 
 // API (`onDelete`, `onRestore`): after the delete the same pop-up offers the
 // one restore (POST /api/files/{id}/restore/). There is no list of deleted
-// files yet (docs/api.md, gap 6), so this is the only place to restore.
+// files yet (docs/api.md, gap 4), so this is the only place to restore.
 export function DeleteDialog({
   entry,
   onDelete,
@@ -292,6 +298,7 @@ export function DeleteDialog({
           <div className="flex flex-col gap-[5px] border-l-[6px] border-symbol-1 bg-selected py-[8px] pr-[10px] pl-[16px] text-primary">
             <p className="text-fyp-body">You can restore this {thing} only once.</p>
             <p className="text-fyp-secondary">It goes back to {where(entry.path)} with the same name.</p>
+            {entry.kind === 'folder' && <p className="text-fyp-secondary">{folderRestoreNote}</p>}
           </div>
         </div>
         <DialogFooter note={error && errorNote(error)}>
@@ -321,6 +328,7 @@ export function DeleteDialog({
               <p className="text-fyp-secondary">
                 Its backup copy is kept until you restore it. After that, the copy is removed from backup storage.
               </p>
+              {entry.kind === 'folder' && <p className="text-fyp-secondary">{folderRestoreNote}</p>}
             </>
           )}
         </div>
@@ -432,8 +440,11 @@ export function DownloadDialog({ items, onDownload, ...common }: Common & { item
             </span>
           ) : single ? (
             `1 file · ${sizes[0]}`
-          ) : (
+          ) : allFiles ? (
             `${total} in total`
+          ) : (
+            // A folder's size is unknown (the API sends none), so no total.
+            plural(items.length, 'item')
           )
         }
       >

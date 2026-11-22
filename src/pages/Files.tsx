@@ -11,12 +11,16 @@ import {
   listFiles,
   createFolder,
   deleteFile,
+  deleteFolder,
   listFolder,
   moveFile,
+  moveFolder,
   onFilesChanged,
   openDownload,
   renameFile,
+  renameFolder,
   restoreFile,
+  restoreFolder,
   USE_MOCKS,
   type User,
 } from '../api'
@@ -271,15 +275,12 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   )
   const selectedEntries = rows.filter((e) => selected.has(keyOf(e)))
   const allChecked = rows.length > 0 && rows.every((e) => selected.has(keyOf(e)))
-  // The API cannot download folders yet (docs/api.md, gap 4): the toolbar's
-  // Download takes the checked files only, and hides when only folders are checked.
-  const downloadable = USE_MOCKS ? selectedEntries : selectedEntries.filter((e) => e.kind === 'file')
-
-  // One file: a plain link (streams to disk). Several: one ZIP.
+  // One file: a plain link (streams to disk). Several items, or a folder
+  // (with everything inside): one ZIP.
   async function download(items: Entry[]) {
-    const ids = items.map((e) => e.id!)
-    if (ids.length === 1) openDownload(fileDownloadUrl(ids[0]))
-    else await downloadZip(ids)
+    const ids = (kind: Entry['kind']) => items.filter((e) => e.kind === kind).map((e) => e.id!)
+    if (items.length === 1 && items[0].kind === 'file') openDownload(fileDownloadUrl(items[0].id!))
+    else await downloadZip(ids('file'), ids('folder'))
   }
 
   function open(path: string[], from: 'go' | 'back' | 'forward' = 'go') {
@@ -366,9 +367,6 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   }
 
   const single = selectedEntries.length === 1 ? selectedEntries[0] : null
-  // The API cannot rename, move or delete folders yet (docs/api.md, gap 4).
-  const canEdit = (e: Entry) => USE_MOCKS || e.kind === 'file'
-  const editable = single && canEdit(single) ? single : null
   // Storage bar: mocks in TB as drawn; the API's quota in bytes (GET /api/me/quota/).
   const quota = remote.quota
   const used = USE_MOCKS
@@ -506,12 +504,12 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
               </Menu>
             )}
           </div>
-          {downloadable.length > 0 && (
+          {selectedEntries.length > 0 && (
             <button
               type="button"
               onClick={(e) => {
                 opener.current = e.currentTarget
-                setDialog({ kind: 'download', items: downloadable })
+                setDialog({ kind: 'download', items: selectedEntries })
               }}
               className={toolButton}
             >
@@ -522,10 +520,10 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
           {/* Move and Delete act on one selected item; Figma never dims them. */}
           <button
             type="button"
-            disabled={!editable}
+            disabled={!single}
             onClick={(e) => {
               opener.current = e.currentTarget
-              if (editable) setDialog({ kind: 'move', entry: editable })
+              if (single) setDialog({ kind: 'move', entry: single })
             }}
             className={toolButton}
           >
@@ -534,10 +532,10 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
           </button>
           <button
             type="button"
-            disabled={!editable}
+            disabled={!single}
             onClick={(e) => {
               opener.current = e.currentTarget
-              if (editable) setDialog({ kind: 'delete', entry: editable })
+              if (single) setDialog({ kind: 'delete', entry: single })
             }}
             className={toolButton}
           >
@@ -724,7 +722,9 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
       {dialog?.kind === 'rename' && (
         <RenameDialog
           entry={dialog.entry}
-          onRename={USE_MOCKS ? undefined : (name) => renameFile(dialog.entry.id!, name)}
+          onRename={
+            USE_MOCKS ? undefined : (name) => (dialog.entry.kind === 'folder' ? renameFolder : renameFile)(dialog.entry.id!, name)
+          }
           onClose={closeDialog}
           returnFocus={opener.current}
         />
@@ -732,7 +732,9 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
       {dialog?.kind === 'move' && (
         <MoveDialog
           entry={dialog.entry}
-          onMove={USE_MOCKS ? undefined : (folderId) => moveFile(dialog.entry.id!, folderId)}
+          onMove={
+            USE_MOCKS ? undefined : (folderId) => (dialog.entry.kind === 'folder' ? moveFolder : moveFile)(dialog.entry.id!, folderId)
+          }
           onClose={closeDialog}
           returnFocus={opener.current}
         />
@@ -740,8 +742,8 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
       {dialog?.kind === 'delete' && (
         <DeleteDialog
           entry={dialog.entry}
-          onDelete={USE_MOCKS ? undefined : () => deleteFile(dialog.entry.id!)}
-          onRestore={USE_MOCKS ? undefined : () => restoreFile(dialog.entry.id!)}
+          onDelete={USE_MOCKS ? undefined : () => (dialog.entry.kind === 'folder' ? deleteFolder : deleteFile)(dialog.entry.id!)}
+          onRestore={USE_MOCKS ? undefined : () => (dialog.entry.kind === 'folder' ? restoreFolder : restoreFile)(dialog.entry.id!)}
           onClose={closeDialog}
           returnFocus={opener.current}
         />
@@ -932,7 +934,6 @@ function RowMenu({
   onClose: () => void
   onAction: (kind: RowAction) => void
 }) {
-  const folderOnApi = !USE_MOCKS && entry.kind === 'folder'
   return (
     <Menu
       onClose={onClose}
@@ -941,8 +942,8 @@ function RowMenu({
       className="right-[51.7px] w-[196px] px-[16px] py-[12px] shadow-menu"
       label={`Actions for ${entry.name}`}
     >
-      {/* The API cannot download, rename, move or delete folders yet (docs/api.md, gap 4). */}
-      <MenuItem className={rowItem} icon={<Icon name="download" />} disabled={folderOnApi} onClick={() => onAction('download')}>
+      {/* A folder downloads as one ZIP with everything inside. */}
+      <MenuItem className={rowItem} icon={<Icon name="download" />} onClick={() => onAction('download')}>
         Download
       </MenuItem>
       {/* Opens FILES / VERSIONS. Folders have no versions. */}
@@ -954,16 +955,16 @@ function RowMenu({
       >
         View Versions
       </MenuItem>
-      <MenuItem className={rowItem} icon={<Icon name="rename" />} disabled={folderOnApi} onClick={() => onAction('rename')}>
+      <MenuItem className={rowItem} icon={<Icon name="rename" />} onClick={() => onAction('rename')}>
         Rename
       </MenuItem>
-      <MenuItem className={rowItem} icon={<Icon name="move" />} disabled={folderOnApi} onClick={() => onAction('move')}>
+      <MenuItem className={rowItem} icon={<Icon name="move" />} onClick={() => onAction('move')}>
         Move
       </MenuItem>
       <MenuItem
         className={`${rowItem} border-t border-border`}
         danger
-        disabled={folderOnApi}
+       
         // The 11.25 × 12.5 trash without the empty space of its 15 × 15 box (275:2183).
         icon={<Icon name="trash" className="-mx-[1.875px] -my-[1.25px]" />}
         onClick={() => onAction('delete')}

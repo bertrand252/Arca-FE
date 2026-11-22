@@ -129,7 +129,7 @@ export function VersionsView({ file }: { file: FileEntry }) {
               View
             </VersionMenuItem>
             {/* The current version cannot be restored onto itself. The API has no
-                rollback endpoint yet (docs/api.md, gap 5), so API files cannot restore. */}
+                rollback endpoint yet (docs/api.md, gap 3), so API files cannot restore. */}
             <VersionMenuItem
               icon="restore"
               disabled={menu.version === current || file.id !== undefined}

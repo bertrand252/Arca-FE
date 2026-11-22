@@ -10,7 +10,7 @@ import { allProtected } from './dashboard'
 export type Protection = 'protected' | 'no-copy' | 'pending'
 
 // `id` is the backend's ID; only entries loaded from the API have one.
-export type Folder = { kind: 'folder'; id?: number; name: string; path: string[]; modified: string }
+export type Folder = { kind: 'folder'; id?: number; parentId?: number | null; name: string; path: string[]; modified: string }
 
 // One saved version of a file. `url` is a preview of an image: an upload in
 // this session (mocks) or the version's download URL (API).

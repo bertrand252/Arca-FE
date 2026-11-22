@@ -21,7 +21,7 @@ import {
 // VITE_USE_MOCKS=true runs the UI on the dummy data in src/mocks/, without a backend.
 export const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true'
 
-// No role: /api/me/ does not return one (docs/api.md, gap 9). Only the mocks set it.
+// No role: /api/me/ does not return one (docs/api.md, gap 7). Only the mocks set it.
 export type User = { username: string; role?: string }
 
 export class ApiError extends Error {
@@ -44,10 +44,9 @@ function cookie(name: string) {
   return document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`))?.[1]
 }
 
-// ponytail: the backend has no CSRF endpoint yet, so the first token comes from
-// the admin login page. Switch to GET /api/csrf/ here once Wir adds it.
+// The first token: GET /api/csrf/ sets the csrftoken cookie (no session).
 async function csrfToken() {
-  if (!cookie('csrftoken')) await fetch('/admin/login/', { credentials: 'same-origin' })
+  if (!cookie('csrftoken')) await fetch('/api/csrf/', { credentials: 'same-origin' })
   return cookie('csrftoken') ?? ''
 }
 
@@ -122,7 +121,7 @@ type ApiProtection = {
   stored_size_bytes: number | null
   compression_ratio: number | null
 }
-type ApiFolder = { id: number; name: string; path: string }
+type ApiFolder = { id: number; name: string; parent_id: number | null; path: string }
 type ApiFile = {
   id: number
   folder_id: number | null
@@ -158,7 +157,7 @@ const reasons: Record<string, string> = {
 const backupCopies: Record<string, string> = { pending: 'Stored', failed: 'Not valid', missing: 'None', unavailable: 'Unknown' }
 
 function toFolder(f: ApiFolder): Folder {
-  return { kind: 'folder', id: f.id, name: f.name, path: parentPath(f.path), modified: '—' }
+  return { kind: 'folder', id: f.id, parentId: f.parent_id, name: f.name, path: parentPath(f.path), modified: '—' }
 }
 
 function toFile(f: ApiFile): FileEntry {
@@ -249,12 +248,13 @@ export function openDownload(path: string) {
   link.remove()
 }
 
-// Several files as one ZIP (POST /api/files/download/, {file_ids}). A POST
+// Several items, or any folder, as one ZIP (POST /api/files/download/). A POST
 // cannot be a plain link, so the ZIP is fetched and saved under the server's
 // filename ("arca-files.zip"); errors show in the dialog.
 // ponytail: the whole ZIP is held in memory; fine for documents, not for tens of GB.
-export async function downloadZip(fileIds: number[]) {
-  const response = await api<Response>('/api/files/download/', { method: 'POST', json: { file_ids: fileIds }, raw: true })
+export async function downloadZip(fileIds: number[], folderIds: number[]) {
+  const json = { file_ids: fileIds, folder_ids: folderIds } // folders are zipped with everything inside
+  const response = await api<Response>('/api/files/download/', { method: 'POST', json, raw: true })
   const disposition = response.headers.get('Content-Disposition') ?? ''
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
   const name = encoded ? decodeURIComponent(encoded) : (/filename="?([^";]+)"?/i.exec(disposition)?.[1] ?? 'download')
@@ -333,6 +333,32 @@ export async function deleteFile(id: number) {
 // Brings a deleted file back to its folder and name. Allowed once per file.
 export async function restoreFile(id: number) {
   await api(`/api/files/${id}/restore/`, { method: 'POST' })
+  changed()
+}
+
+// Folders: PATCH takes exactly one of name / parent_id (null = Home). The
+// backend refuses a name in use, a move into the folder itself or one of its
+// subfolders (400), and a missing folder (404).
+export async function renameFolder(id: number, name: string) {
+  await api(`/api/folders/${id}/`, { method: 'PATCH', json: { name } })
+  changed()
+}
+export async function moveFolder(id: number, parentId: number | null) {
+  await api(`/api/folders/${id}/`, { method: 'PATCH', json: { parent_id: parentId } })
+  changed()
+}
+
+// Hides the folder and everything in it (204). Refused when a file inside has
+// already used its one restore.
+export async function deleteFolder(id: number) {
+  await api(`/api/folders/${id}/`, { method: 'DELETE' })
+  changed()
+}
+
+// Brings the whole folder back at its old place and name. Uses up the one
+// restore of every file inside.
+export async function restoreFolder(id: number) {
+  await api(`/api/folders/${id}/restore/`, { method: 'POST' })
   changed()
 }
 
@@ -426,7 +452,7 @@ async function runQueue() {
 
 // Cancel Upload: stops the file being sent and drops the waiting ones; files
 // already saved stay. ponytail: the backend's behaviour for a cancelled upload
-// is still open (docs/api.md, gap 2).
+// is still open (docs/api.md, gap 1).
 export function cancelApiUpload() {
   queue = []
   current?.abort()
