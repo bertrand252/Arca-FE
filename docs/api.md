@@ -1,7 +1,7 @@
 # Arca API (frontend view)
 
-Source: the backend repo `arca-be`, branch `develop` (read on 2026-11-22, last
-backend commit 754c539). The backend docs are the source of truth:
+Source: the backend repo `arca-be`, branch `develop` (read on 2026-11-25, last
+backend commit e76a077). The backend docs are the source of truth:
 
 - `docs/files-api.md`: Files, folders, versions, fields and errors
 - `docs/postman/README.md` and `Arca docs.json`: every request with examples
@@ -150,15 +150,17 @@ dialog shows "N items" instead of a total when a folder is included.
 Folders: rename and move use `PATCH /api/folders/{id}/`; the backend answers
 `400` for a name in use ("A folder with this name already exists here."), a
 move into the folder itself or a subfolder ("Parent folder hierarchy must not
-contain a loop.", "A folder cannot be its own parrent." — typo in the
-backend), or a name with a path ("Enter a folder name, not a path"), and
+contain a loop.", "A folder cannot be its own parent."), or a name with a path ("Enter a folder name, not a path"), and
 `404` "Folder not found in your storage.". The Move dialog never offers the
 folder itself, so its subfolders cannot be reached. `DELETE` hides the folder
 and everything inside; the pop-up then offers Restore (`POST
 /api/folders/{id}/restore/`), which uses up the one restore of every file
-inside, as the pop-up says. Deleting a folder that holds a file already
-restored once is refused: `400 {"errors": ["This folder contains a file that
-has already been recovered once."]}`, shown in the pop-up.
+inside, as the pop-up says. A folder can always be deleted again (backend
+e76a077). Restoring it again is refused when any file inside has already used
+its one restore: `400 {"errors": ["This folder cannot be restored because it
+contains a file that has already been recovered once."]}`, shown in red in the
+pop-up, and the folder stays deleted. The limit is per file, so a folder with
+no files can be restored again.
 
 Name conflicts are **not** `409`. Upload, rename, move and new folder answer
 `400 {"errors": ["A file or folder already uses this name."]}` (rename: "A
