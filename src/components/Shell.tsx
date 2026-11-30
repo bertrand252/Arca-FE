@@ -254,12 +254,12 @@ export function formatUptime(seconds: number) {
 
 // Not sticky: it sits after the content, at the bottom of the window when the
 // page is shorter than the window.
-// `uptime` is the mock value; with the API it is the backend process uptime
-// from GET /api/dashboard/system/ (the API has no machine uptime).
+// `uptime` is the mock value; with the API it is the server uptime from
+// GET /api/dashboard/system/ (since the OS booted).
 function Footer({ uptime: mockUptime }: { uptime: string }) {
   const [uptime, setUptime] = useState(USE_MOCKS ? mockUptime : '—')
   useEffect(() => {
-    if (!USE_MOCKS) getSystem().then((s) => setUptime(formatUptime(s.process_uptime_seconds)), () => {})
+    if (!USE_MOCKS) getSystem().then((s) => setUptime(formatUptime(s.uptime_seconds)), () => {})
   }, [])
   return (
     // Below 1024 the two groups stack.

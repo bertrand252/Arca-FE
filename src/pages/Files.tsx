@@ -3,20 +3,20 @@ import { Menu, MenuItem } from '../components/Menu'
 import { Shell, type Screen } from '../components/Shell'
 import { Icon, type IconName } from '../components/icons'
 import {
+  createFolder,
+  deleteFile,
+  deleteFolder,
+  downloadFile,
   downloadZip,
   fileDownloadUrl,
   getFile,
   getQuota,
   getVersions,
   listFiles,
-  createFolder,
-  deleteFile,
-  deleteFolder,
   listFolder,
   moveFile,
   moveFolder,
   onFilesChanged,
-  openDownload,
   renameFile,
   renameFolder,
   restoreFile,
@@ -158,14 +158,16 @@ function useApiListing(folder: string[], query: string, unprotectedOnly: boolean
           listFiles({ folderId, search, ordering: ordering ?? 'name', unprotected })
         let next: Entry[]
         if (search) next = await files(unprotectedOnly) // every folder, files only
+        // Opened from the Dashboard: unprotected files from every folder, no folders.
+        else if (unprotectedOnly)
+          next = await listFiles({ folderId: null, search: '', ordering: ordering ?? 'name', unprotected: true, allFolders: true })
         else {
           const listing = await listFolder(folderId)
           listing.breadcrumbs.slice(1).forEach((b, i, all) => ids.current.set(all.slice(0, i + 1).map((c) => c.name).join('/'), b.id))
           for (const e of listing.entries) if (e.kind === 'folder') ids.current.set([...e.path, e.name].join('/'), e.id!)
           next = listing.entries
           // /api/folders/ is always by name A to Z and has no filter.
-          if (unprotectedOnly || (ordering && ordering !== 'name'))
-            next = [...next.filter((e) => e.kind === 'folder'), ...(await files(unprotectedOnly))]
+          if (ordering && ordering !== 'name') next = [...next.filter((e) => e.kind === 'folder'), ...(await files(false))]
         }
         if (!stale) {
           setEntries(next)
@@ -279,7 +281,8 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   // (with everything inside): one ZIP.
   async function download(items: Entry[]) {
     const ids = (kind: Entry['kind']) => items.filter((e) => e.kind === kind).map((e) => e.id!)
-    if (items.length === 1 && items[0].kind === 'file') openDownload(fileDownloadUrl(items[0].id!))
+    const [one] = items
+    if (items.length === 1 && one.kind === 'file') await downloadFile(fileDownloadUrl(one.id!), parseSize(one.size))
     else await downloadZip(ids('file'), ids('folder'))
   }
 
@@ -645,6 +648,11 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                     </span>
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate text-fyp-body text-primary group-hover/name:underline">{entry.name}</span>
+                      {/* Unprotected filter and search list files from every folder:
+                          their folder goes under the name (no Figma frame yet). */}
+                      {(unprotectedOnly || query.trim()) && (
+                        <span className="truncate text-fyp-secondary text-secondary">/ {entry.path.join(' / ')}</span>
+                      )}
                       {/* Phones: size and date under the name instead of their columns. */}
                       <span className="whitespace-pre text-fyp-secondary text-secondary md:hidden">
                         {entry.kind === 'folder' ? 'Folder' : entry.size}

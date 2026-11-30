@@ -22,9 +22,13 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
     try {
       onLogin(await login(username, password))
     } catch (err) {
-      // Wrong credentials (401, or the mock's error) keep the Figma text; other failures show the backend's message.
+      // Wrong credentials (401, or the mock's error) keep the Figma text; 429
+      // (5 failed tries) says how long to wait (Retry-After, seconds); other
+      // failures show the backend's message.
       setError(
-        err instanceof ApiError && err.status !== 401
+        err instanceof ApiError && err.status === 429
+          ? tooManyAttempts(err.retryAfter)
+          : err instanceof ApiError && err.status !== 401
           ? err.message
           : err instanceof TypeError
             ? 'Cannot reach the server.'
@@ -125,6 +129,14 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
       </footer>
     </main>
   )
+}
+
+// 240 → "Too many attempts. Try again in 4 minutes."
+function tooManyAttempts(seconds: number | null) {
+  if (!seconds) return 'Too many attempts. Try again later.'
+  if (seconds < 60) return `Too many attempts. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`
+  const minutes = Math.ceil(seconds / 60)
+  return `Too many attempts. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`
 }
 
 // "off" is the Figma eye icon (227:227, also 334:1276 in Seann's library).

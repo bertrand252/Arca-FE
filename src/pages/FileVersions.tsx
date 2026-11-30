@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { openDownload, versionDownloadUrl } from '../api'
+import { downloadFile, versionDownloadUrl } from '../api'
 import { Icon } from '../components/icons'
 import { Menu } from '../components/Menu'
-import { currentVersion, versionLabel, type FileEntry, type Version } from '../mocks/files'
+import { currentVersion, parseSize, versionLabel, type FileEntry, type Version } from '../mocks/files'
 import { DownloadDialog, iconFor, RestoreDialog } from './FilesDialogs'
 
 // FILES / VERSIONS, a sub-page of Files opened from "View Versions" (Seann,
@@ -152,7 +152,7 @@ export function VersionsView({ file }: { file: FileEntry }) {
           items={[{ ...file, size: dialog.version.size }]}
           onDownload={
             file.id !== undefined && dialog.version.id !== undefined
-              ? async () => openDownload(versionDownloadUrl(file.id!, dialog.version.id!))
+              ? () => downloadFile(versionDownloadUrl(file.id!, dialog.version.id!), parseSize(dialog.version.size))
               : undefined
           }
           onClose={() => setDialog(null)}

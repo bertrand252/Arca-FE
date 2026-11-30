@@ -1,9 +1,10 @@
 # Arca API (frontend view)
 
-Source: the backend repo `arca-be`, branch `develop` (read on 2026-11-25, last
-backend commit e76a077). The backend docs are the source of truth:
+Source: the backend repo `arca-be`, branch `develop` (read on 2026-11-30, last
+backend commit 0fcec1a). The backend docs are the source of truth:
 
 - `docs/files-api.md`: Files, folders, versions, fields and errors
+- `docs/dashboard-quota-api.md`: dashboard, system metrics and quota
 - `docs/postman/README.md` and `Arca docs.json`: every request with examples
 - `README.md`: login, logout, `/api/me/`, quota, dashboard
 
@@ -64,8 +65,9 @@ All paths end with a slash. IDs are positive integers; root is "no
 | Versions | GET | `/api/files/{id}/versions/` | `{file, version_count, versions}`, newest first |
 | Versions | GET | `/api/files/{id}/versions/{version_id}/download/` | `version_id` is the row `id`, not the number |
 | Files | GET | `/api/me/quota/` | `{limit_bytes, used_bytes, remaining_bytes}`; `400 quota_not_configured` |
-| Dashboard | GET | `/api/dashboard/` | Disk totals; protection and compression are `null` (`not_implemented`) |
-| Dashboard | GET | `/api/dashboard/system/` | CPU, RAM, process uptime |
+| Files | GET | `/api/files/?protection=unprotected&all_folders=true` | Unprotected files from every folder (no `folder_id`) |
+| Dashboard | GET | `/api/dashboard/` | Whole-NAS protection, compression, disks, the user's 3 largest unprotected files |
+| Dashboard | GET | `/api/dashboard/system/` | CPU, RAM, server uptime |
 
 ## Fields the UI uses
 
@@ -77,7 +79,9 @@ All paths end with a slash. IDs are positive integers; root is "no
   ordering. The frontend calls `/api/files/?folder_id=&ordering=&protection=`
   for the files when the order is not Name A to Z or the Unprotected filter is
   on. A nonblank `search` ignores `folder_id` and also takes `ordering` and
-  `protection`.
+  `protection`. The Unprotected filter (opened from the Dashboard) uses
+  `protection=unprotected&all_folders=true` without `folder_id`; those rows,
+  and search results, show the file's folder under its name.
 - Quota: `{limit_bytes, used_bytes, remaining_bytes}`; without a quota `400
   {"code": "quota_not_configured", "detail": "..."}` (the bar shows "No quota
   set"). The local seed gives 2 GiB per user.
@@ -114,21 +118,27 @@ Protection mapping in the UI (never show Protected unless verified):
   so both bars show the same numbers. `path` is a server path and is never
   shown. A disk that is not configured or not available shows "Not
   available".
-- `protection` (`percentage, protected_bytes, unprotected_bytes`) and
-  `compression` (`original_bytes, redundancy_bytes, space_saved_bytes,
-  ratio`) are all `null` with `status: "not_implemented"`. The page shows "—"
-  and "not available yet", hides the Unprotected banner, and says
-  "Protection status is not available yet." after the greeting. It already
-  uses the numbers once the backend fills them in.
-- The Unprotected files table needs a list of every unprotected file (gap
-  8), so with the API it says "The list of unprotected files is not
-  available yet." and keeps "View all in Files →". "Last integrity check" has
-  no field either.
+- Protection and compression are whole-NAS numbers (all users).
+  `protection`: `total_bytes, protected_bytes, unprotected_bytes, percentage`,
+  file counts and `status`. `compression`: `original_bytes,
+  redundancy_bytes` (Physical backup), `space_saved_bytes, ratio, status`.
+  `state` is `all_protected`, `needs_attention` or `null`. The greeting status
+  and the warning banner come from `state` and `unprotected_bytes` (when the
+  unprotected files are all zero bytes, the count is shown instead).
+- `unprotected.preview`: the signed-in user's three largest unprotected files
+  (`id, name, extension, size_bytes, verification_status`), shown in the
+  Unprotected files table; REASON comes from `verification_status` as in
+  Files (gap 8).
+- A block whose `status` is not `ok` (`unavailable`, `not_measured`) or a
+  `null` value shows "—" / "not available yet". `integrity` is still
+  `not_measured`, so "Last integrity check: not available yet" stays.
+- Real totals can be a few KB, so the Dashboard shows API sizes with the
+  B / KB / MB / GB format of Files (12 KB, not "0 MB").
 - `GET /api/dashboard/system/`: `cpu_percent, ram_used_bytes,
-  ram_total_bytes, ram_percent, process_uptime_seconds`. Uptime is how long the
-  backend process has run, not the machine; the System block shows it as
-  "40 min" / "5 hours" / "12 days" and the footer (every screen) as
-  "0D 00H 40M".
+  ram_total_bytes, ram_percent, uptime_seconds, process_uptime_seconds`. The
+  UI uses `uptime_seconds` (since the server booted): "40 min" / "5 hours" /
+  "12 days" in the System block and "3D 03H 55M" in the footer on every
+  screen. Collection failures answer `503`; the values then show "—".
 
 ## Errors
 
@@ -139,9 +149,19 @@ failures may be HTML. Check the status and content type before parsing.
 the session is gone: go back to Login. `503`: refetch before retrying a change.
 `507`: not enough space (the "Not enough space" pop-up).
 
-Downloads: one file (current or old version) opens a plain link with
-`download`, so the browser streams it to disk; its errors show only in the
-browser's download list. Several items, or any folder (also a single one),
+Login: after five failed logins for the same username and client address
+within five minutes, `POST /api/login/` answers `429 {"detail": "Too many
+failed login attempts. Try again later."}` with `Retry-After` in seconds. The
+Login page shows "Too many attempts. Try again in 5 minutes." (minutes rounded
+up; seconds below one minute). Wrong credentials stay `401`.
+
+Downloads: `503` means the file is incomplete or unavailable on the server
+(missing bytes, an unfinished replacement, or a size that does not match the
+record). One file (current or old version) up to 100 MB is fetched first, so
+an error (503, 404, lost session) shows in red in the Download dialog. Bigger
+files open a plain link with `download`, so the browser streams them to disk;
+then an error shows only in the browser's download list (Chrome starts
+"download.json" and marks it failed). Several items, or any folder (also a single one),
 POST `{file_ids, folder_ids}` to `/api/files/download/` and are saved from a
 blob as `arca-files.zip` (the server's `Content-Disposition` name); an empty
 selection answers `400 {"error"}`. Folders have no size, so the Download
@@ -191,7 +211,9 @@ the UI never shows, so the upload row says "Saved · backup not verified".
 Ask the backend team (Wir) before building around these:
 
 Solved in backend 754c539 (2026-11-22): CSRF bootstrap, folder rename / move
-/ delete / restore, folder download.
+/ delete / restore, folder download. Solved in 0fcec1a (2026-11-30): dashboard
+protection, compression and unprotected numbers, server uptime, unprotected
+files across all folders.
 
 1. Upload progress: the API has no progress endpoint and answers only after
    the backup attempt. Byte progress can come from `XMLHttpRequest`
@@ -206,18 +228,11 @@ Solved in backend 754c539 (2026-11-22): CSRF bootstrap, folder rename / move
 4. No trash listing: a deleted file or folder can be restored only while the
    frontend still knows its ID (right after Delete).
 5. The Files storage bar has no direct field; it uses `/api/me/quota/`.
-6. Dashboard protection %, unprotected size and compression are not
-   implemented (`null`). Do not show made-up numbers as real data. Also
-   missing: last integrity check, machine uptime, and Arca's own usage per
-   disk (the bars show the whole disk).
+6. Dashboard: the last integrity check is not measured yet, and the disk bars
+   show the whole disk, not Arca's own usage per disk.
 7. `/api/me/` has no role, so the account menu cannot show "Administrator".
    With the API the role line is hidden.
-8. Unprotected across all folders: `protection=unprotected` without a search
-   lists only one folder (root when `folder_id` is omitted). The Dashboard's
-   "View unprotected data" link therefore shows only the root's unprotected
-   files. Ask for a way to list every unprotected file (for example
-   `protection=unprotected` with an `all_folders` flag).
-9. The Details panel's REASON has no field. The frontend derives it from
+8. The Details panel's REASON has no field. The frontend derives it from
    `verification_status` (pending: "Verification pending", failed: "Backup
    copy does not match", missing: "No backup copy of this version",
    unavailable: "Backup storage cannot be read"). "Backup storage full" cannot

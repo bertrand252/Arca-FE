@@ -27,6 +27,7 @@ export type User = { username: string; role?: string }
 export class ApiError extends Error {
   status: number
   body: unknown
+  retryAfter: number | null = null // seconds, from Retry-After (login 429)
   constructor(status: number, message: string, body: unknown) {
     super(message)
     this.status = status
@@ -79,7 +80,10 @@ export async function api<T>(path: string, { method = 'GET', json, body, raw }: 
   const data = response.status !== 204 && isJson ? await response.json() : undefined
   if (!response.ok) {
     if ((response.status === 401 || response.status === 403) && path !== '/api/login/') onSessionLost()
-    throw new ApiError(response.status, errorMessage(data, response.status), data)
+    const error = new ApiError(response.status, errorMessage(data, response.status), data)
+    const retry = Number(response.headers.get('Retry-After'))
+    if (retry > 0) error.retryAfter = retry
+    throw error
   }
   return data as T
 }
@@ -154,6 +158,8 @@ const reasons: Record<string, string> = {
   missing: 'No backup copy of this version',
   unavailable: 'Backup storage cannot be read',
 }
+// REASON in Details, Files and the Dashboard's Unprotected files table.
+export const reasonOf = (status: string) => reasons[status] ?? 'Not verified'
 const backupCopies: Record<string, string> = { pending: 'Stored', failed: 'Not valid', missing: 'None', unavailable: 'Unknown' }
 
 function toFolder(f: ApiFolder): Folder {
@@ -178,7 +184,7 @@ function toFile(f: ApiFile): FileEntry {
       ? [{ id: f.current_version.id, number: f.current_version.version_number, modified: date(f.current_version.created_at), size }]
       : [],
     protection: protectionOf(p),
-    reason: reasons[p.verification_status] ?? 'Not verified',
+    reason: reasonOf(p.verification_status),
     backupCopy: p.is_protected ? (p.compression_algorithm ? 'Stored, compressed' : 'Stored') : (backupCopies[p.verification_status] ?? 'None'),
     compression: compressed ? `${p.compression_ratio!.toFixed(2)}× (${size} → ${formatBytes(p.stored_size_bytes!)})` : '—',
     sha256: f.sha256 ? `${f.sha256.slice(0, 12)}...${f.sha256.slice(-4)}` : '—',
@@ -202,13 +208,21 @@ export async function listFolder(folderId: number | null) {
 
 // File search (all folders when `search` is not blank), Unprotected filter and
 // name / date order. ordering: name | -name | modified_at | -modified_at.
-export async function listFiles(params: { folderId: number | null; search: string; ordering: string; unprotected: boolean }) {
+// allFolders: the Unprotected filter across every folder (no folder_id).
+export async function listFiles(params: {
+  folderId: number | null
+  search: string
+  ordering: string
+  unprotected: boolean
+  allFolders?: boolean
+}) {
   const data = await api<{ files: ApiFile[] }>(
     `/api/files/${query({
-      folder_id: params.folderId,
+      folder_id: params.allFolders ? null : params.folderId,
       search: params.search.trim(),
       ordering: params.ordering,
       protection: params.unprotected ? 'unprotected' : null,
+      all_folders: params.allFolders ? 'true' : null,
     })}`,
   )
   return data.files.map(toFile)
@@ -238,14 +252,25 @@ export const versionDownloadUrl = (fileId: number, versionId: number) => `/api/f
 
 export const fileDownloadUrl = (fileId: number) => `/api/files/${fileId}/download/`
 
-// One file (current or old version): a plain download link, so the browser
-// streams it to disk at any size. The page stays open; a failed request shows
-// up in the browser's download list, not in the app.
-export function openDownload(path: string) {
+// A plain download link: the browser streams the file to disk at any size, but
+// a failure (for example 503, file incomplete on the server) shows only in the
+// browser's download list ("Failed - Server problem" in Chrome), not in the app.
+function openDownload(path: string) {
   const link = Object.assign(document.createElement('a'), { href: path, download: '' })
   document.body.append(link) // a link inside the dialog would be removed when the dialog closes
   link.click()
   link.remove()
+}
+
+// ponytail: files up to this size are fetched first, so an error (503, 404, a
+// lost session) shows in the Download dialog; bigger ones use the plain link
+// above to avoid holding them in memory. Raise it if the team wants more.
+const FETCH_LIMIT = 100e6
+
+// One file, current (GET /api/files/{id}/download/) or an old version.
+export async function downloadFile(path: string, sizeBytes: number) {
+  if (sizeBytes > FETCH_LIMIT) return openDownload(path)
+  await save(await api<Response>(path, { raw: true }))
 }
 
 // Several items, or any folder, as one ZIP (POST /api/files/download/). A POST
@@ -254,7 +279,11 @@ export function openDownload(path: string) {
 // ponytail: the whole ZIP is held in memory; fine for documents, not for tens of GB.
 export async function downloadZip(fileIds: number[], folderIds: number[]) {
   const json = { file_ids: fileIds, folder_ids: folderIds } // folders are zipped with everything inside
-  const response = await api<Response>('/api/files/download/', { method: 'POST', json, raw: true })
+  await save(await api<Response>('/api/files/download/', { method: 'POST', json, raw: true }))
+}
+
+// Saves a fetched attachment under the server's filename.
+async function save(response: Response) {
   const disposition = response.headers.get('Content-Disposition') ?? ''
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
   const name = encoded ? decodeURIComponent(encoded) : (/filename="?([^";]+)"?/i.exec(disposition)?.[1] ?? 'download')
@@ -282,13 +311,34 @@ export async function getQuota() {
 // One disk. `path` is a server path and is never shown. Not configured or not
 // readable: the UI shows "Not available".
 export type Disk = { configured: boolean; available: boolean; total_bytes: number | null; used_bytes: number | null }
+// Whole-NAS numbers (docs/dashboard-quota-api.md in the backend). A block whose
+// status is not "ok" (unavailable, not_measured) or a null value shows as not available.
 export type DashboardApi = {
   storage: { primary: Disk; redundancy: Disk } // "redundancy" is Backup storage in the UI
-  // Not implemented yet: every number is null (status "not_implemented").
-  protection: { percentage: number | null; protected_bytes: number | null; unprotected_bytes: number | null }
-  compression: { original_bytes: number | null; redundancy_bytes: number | null; space_saved_bytes: number | null; ratio: number | null }
+  state: 'all_protected' | 'needs_attention' | null
+  protection: {
+    status: string
+    percentage: number | null
+    total_bytes: number | null
+    protected_bytes: number | null
+    unprotected_bytes: number | null
+    unprotected_file_count: number | null
+  }
+  compression: {
+    status: string
+    original_bytes: number | null
+    redundancy_bytes: number | null
+    space_saved_bytes: number | null
+    ratio: number | null
+  }
+  // The signed-in user's unprotected files: up to three largest.
+  unprotected: {
+    accessible_file_count: number
+    preview: { id: number; name: string; extension: string; size_bytes: number; verification_status: string }[]
+  } | null
 }
-export type SystemApi = { cpu_percent: number; ram_used_bytes: number; ram_total_bytes: number; process_uptime_seconds: number }
+// uptime_seconds: since the server booted (shown); process_uptime_seconds is not used.
+export type SystemApi = { cpu_percent: number; ram_used_bytes: number; ram_total_bytes: number; uptime_seconds: number }
 
 export const getDashboard = () => api<DashboardApi>('/api/dashboard/')
 export const getSystem = async () => (await api<{ system: SystemApi }>('/api/dashboard/system/')).system

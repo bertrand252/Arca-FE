@@ -1,8 +1,8 @@
 import { useEffect, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
 import { Shell, type Screen } from '../components/Shell'
-import { getDashboard, getSystem, USE_MOCKS, type DashboardApi, type Disk, type SystemApi, type User } from '../api'
+import { getDashboard, getSystem, reasonOf, USE_MOCKS, type DashboardApi, type Disk, type SystemApi, type User } from '../api'
 import { dashboard as data } from '../mocks/dashboard'
-import { getState, parseSize, subscribe, type Entry, type FileEntry } from '../mocks/files'
+import { formatBytes, getState, parseSize, subscribe, type Entry, type FileEntry } from '../mocks/files'
 
 // Figma: "Bertrand - WIP" frames 99:2 (State A), 99:269 (State B), and
 // 102:1502 (account menu). Spec: docs/dashboard-spec.md.
@@ -18,7 +18,6 @@ const NONE = '—'
 function formatSize(gb: number) {
   return gb < 1 ? `${Math.round(gb * 1000)} MB` : `${+gb.toFixed(1)} GB`
 }
-const bytes = (n: number) => formatSize(n / 1e9)
 
 // Never round an incomplete protection up to "100%".
 function formatProtection(percent: number) {
@@ -96,46 +95,58 @@ function mockView(entries: Entry[]): View {
   }
 }
 
-// API: GET /api/dashboard/ and /api/dashboard/system/. Protection and
-// compression are null (not implemented in the backend yet), so they read
-// "not available"; mock numbers are never shown as real data. Before the
-// answers arrive every value is "—".
+// API: GET /api/dashboard/ and /api/dashboard/system/. A block whose status is
+// not "ok" (unavailable, not_measured) or a null value reads "not available";
+// mock numbers are never shown as real data. Before the answers arrive every
+// value is "—". Sizes use formatBytes: real totals can be a few KB.
 function apiView(d: DashboardApi | null, s: SystemApi | null): View {
-  const p = d?.protection
-  const c = d?.compression
+  const p = d?.protection.status === 'ok' ? d.protection : null
+  const c = d?.compression.status === 'ok' ? d.compression : null
+  const size = (n: number | null | undefined) => (n != null ? formatBytes(n) : NONE)
   const disk = (disk: Disk | undefined): Bar =>
     disk?.configured && disk.available && disk.total_bytes && disk.used_bytes !== null
       ? {
-          used: bytes(disk.used_bytes),
-          capacity: bytes(disk.total_bytes),
+          used: formatBytes(disk.used_bytes),
+          capacity: formatBytes(disk.total_bytes),
           percent: Math.min(100, (disk.used_bytes / disk.total_bytes) * 100),
           full: disk.used_bytes >= disk.total_bytes,
         }
       : { used: d ? 'Not available' : NONE, capacity: '', percent: null, full: false }
-  const unprotected = p?.unprotected_bytes ?? null
-  const known = p?.protected_bytes != null && unprotected !== null
-  const savings = c?.space_saved_bytes != null ? bytes(c.space_saved_bytes) : NONE
+  // Zero-byte files can be unprotected too; then the count says it.
+  const files = p?.unprotected_file_count ?? 0
+  const attention = p?.unprotected_bytes ? formatBytes(p.unprotected_bytes) : `${files} ${files === 1 ? 'file' : 'files'}`
+  const state = p ? d!.state : null
   const ratio = c?.ratio != null ? `${c.ratio.toFixed(2)}×` : NONE
   return {
-    status: unprotected === null ? 'Protection status is not available yet.' : unprotected ? `${bytes(unprotected)} needs attention.` : 'All files are protected.',
-    unprotectedSize: unprotected ? bytes(unprotected) : null,
+    status:
+      state === 'needs_attention'
+        ? `${attention} ${files === 1 || p?.unprotected_bytes ? 'needs' : 'need'} attention.`
+        : state === 'all_protected'
+          ? 'All files are protected.'
+          : 'Protection status is not available yet.',
+    unprotectedSize: state === 'needs_attention' ? attention : null,
     protection: p?.percentage != null ? formatProtection(p.percentage) : NONE,
-    protectionSub: known ? `${bytes(p!.protected_bytes!)} / ${bytes(p!.protected_bytes! + unprotected)} Protected` : 'Not available yet',
-    integrity: 'Last integrity check: not available yet',
-    savings,
+    protectionSub:
+      p?.protected_bytes != null && p.total_bytes != null ? `${size(p.protected_bytes)} / ${size(p.total_bytes)} Protected` : 'Not available yet',
+    integrity: 'Last integrity check: not available yet', // integrity.status is "not_measured"
+    savings: size(c?.space_saved_bytes),
     savingsSub: c?.ratio != null ? `Compression ratio ${ratio}` : 'Compression ratio not available yet',
     primary: disk(d?.storage.primary),
     backup: disk(d?.storage.redundancy),
-    compression: [
-      c?.original_bytes != null ? bytes(c.original_bytes) : NONE,
-      c?.redundancy_bytes != null ? bytes(c.redundancy_bytes) : NONE,
-      ratio,
-      savings,
-    ],
+    compression: [size(c?.original_bytes), size(c?.redundancy_bytes), ratio, size(c?.space_saved_bytes)],
     system: s
-      ? [`${Math.round(s.cpu_percent)}%`, `${(s.ram_used_bytes / 1e9).toFixed(1)} / ${(s.ram_total_bytes / 1e9).toFixed(1)} GB`, formatDuration(s.process_uptime_seconds)]
+      ? [`${Math.round(s.cpu_percent)}%`, `${(s.ram_used_bytes / 1e9).toFixed(1)} / ${(s.ram_total_bytes / 1e9).toFixed(1)} GB`, formatDuration(s.uptime_seconds)]
       : [NONE, NONE, NONE],
-    unprotected: null, // the API has no list of every unprotected file yet (docs/api.md, gap 8)
+    // The signed-in user's three largest unprotected files; REASON as in Files.
+    unprotected:
+      state && d?.unprotected
+        ? d.unprotected.preview.map((f) => ({
+            name: f.name,
+            type: f.extension ? f.extension.toUpperCase() : 'File',
+            size: formatBytes(f.size_bytes),
+            reason: reasonOf(f.verification_status),
+          }))
+        : null,
   }
 }
 
@@ -226,7 +237,7 @@ export function Dashboard({ user, onLogout, onNavigate, onOpenUnprotected, onUpl
       <section className={`${block} flex flex-col gap-[5px]`}>
         <div className="flex items-center justify-between gap-[10px]">
           <h2 className={label}>Unprotected files</h2>
-          {/* API: always shown, the list itself is not available here yet. */}
+          {/* Hidden only when the list is known to be empty. */}
           {(view.unprotected === null || view.unprotected.length > 0) && (
             <a href="#" className={link} onClick={openUnprotected}>
               View all in Files →
