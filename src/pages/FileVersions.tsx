@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { LoadingStatus } from '../components/LoadingStatus'
 import { downloadFile, versionDownloadUrl } from '../api'
 import { Icon } from '../components/icons'
 import { Menu } from '../components/Menu'
@@ -192,8 +193,8 @@ function VersionMenuItem({
 }
 
 // 33 × 41.8 file icon in FYP/Symbol_1 (the row icons at 2.2×).
-function FileIcon({ file }: { file: FileEntry }) {
-  return <Icon name={iconFor(file)} className="h-[41.8px] w-[33px] shrink-0 text-symbol-1" />
+function FileIcon({ file, preview = false }: { file: FileEntry; preview?: boolean }) {
+  return <Icon name={iconFor(file)} className={`h-[41.8px] w-[33px] shrink-0 ${preview ? 'text-preview-accent' : 'text-symbol-1'}`} />
 }
 
 // Name in 24 / 600 (FYP/Header without upper case), then "<TYPE> File • <size>".
@@ -230,6 +231,7 @@ function Preview({
   returnFocus?: HTMLElement | null
 }) {
   const close = useRef<HTMLButtonElement>(null)
+  const [imageState, setImageState] = useState<'loading' | 'ready' | 'error'>('loading')
   useEffect(() => {
     close.current?.focus()
     return () => returnFocus?.focus()
@@ -244,23 +246,32 @@ function Preview({
         if (e.key === 'Escape') onClose()
         if (e.key === 'Tab') e.preventDefault() // the close button is the only control
       }}
-      className="fixed inset-0 z-50 bg-primary/85"
+      className="fixed inset-0 z-50 bg-scrim/85"
     >
-      <div className="absolute top-[23px] right-[23px] left-[23px] flex items-center gap-[24px] text-background lg:right-auto lg:gap-[41px]">
+      <div className="absolute top-[23px] right-[23px] left-[23px] flex items-center gap-[24px] text-preview-ink lg:right-auto lg:gap-[41px]">
         <button ref={close} type="button" aria-label="Close preview" onClick={onClose} className="hover-dim flex shrink-0">
           <Icon name="close" />
         </button>
         <div className="flex min-w-0 items-center gap-[20px]">
-          <FileIcon file={file} />
+          <FileIcon file={file} preview />
           <FileTitle file={file} size={version.size} />
         </div>
       </div>
       <div className="flex h-full items-center justify-center px-[16px] pt-[96px] pb-[16px] lg:p-[100px]">
-        {version.url ? (
-          <img src={version.url} alt={file.name} className="max-h-full max-w-full object-contain" />
+        {version.url && imageState !== 'error' ? (
+          <>
+            {imageState === 'loading' && <LoadingStatus className="text-preview-ink">Loading preview…</LoadingStatus>}
+            <img
+              src={version.url}
+              alt={file.name}
+              onLoad={() => setImageState('ready')}
+              onError={() => setImageState('error')}
+              className={imageState === 'ready' ? 'max-h-full max-w-full object-contain' : 'hidden'}
+            />
+          </>
         ) : (
-          <div className="flex flex-col items-center gap-[20px] text-background">
-            <Icon name={iconFor(file)} className="h-[83.6px] w-[66px] text-symbol-1" />
+          <div className="flex flex-col items-center gap-[20px] text-preview-ink">
+            <Icon name={iconFor(file)} className="h-[83.6px] w-[66px] text-preview-accent" />
             <p className="text-fyp-body">Preview is not available for this file.</p>
           </div>
         )}

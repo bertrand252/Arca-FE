@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react'
+import { LoadingStatus } from '../components/LoadingStatus'
 import { cancelApiUpload, getQuota, listFolder, startApiUpload, USE_MOCKS, type Breadcrumb } from '../api'
 import { button, Dialog, DialogFooter } from '../components/Dialog'
 import { Icon, type IconName } from '../components/icons'
@@ -121,7 +122,7 @@ function NameDialog({
           {/* Mocks: a name already in use gets " (1)" added (Bertrand, 2026-10-15).
               API: the backend refuses it and its message shows here. */}
           <button type="submit" className={button.primary} disabled={busy || !trimmed || (mustChange && trimmed === initial)}>
-            {action}
+            {busy ? (action === 'Create' ? 'Creating…' : 'Renaming…') : action}
           </button>
         </DialogFooter>
       </form>
@@ -178,7 +179,10 @@ export function MoveDialog({ entry, onMove, ...common }: Common & { entry: Entry
   const from = (entry.kind === 'file' ? entry.folderId : entry.parentId) ?? null
   const [path, setPath] = useState(entry.path) // mocks
   const [at, setAt] = useState<number | null>(from) // API
-  const [listing, setListing] = useState<{ breadcrumbs: Breadcrumb[]; folders: Folder[] } | null>(null)
+  const [listingResult, setListingResult] = useState<{ at: number | null; listing?: { breadcrumbs: Breadcrumb[]; folders: Folder[] } }>()
+  const currentListing = listingResult?.at === at ? listingResult : undefined
+  const listing = currentListing?.listing
+  const loadingFolders = api && !currentListing
   const [selected, setSelected] = useState<Folder | null>(null)
   const { busy, error, run } = useAction()
 
@@ -186,8 +190,8 @@ export function MoveDialog({ entry, onMove, ...common }: Common & { entry: Entry
     if (!api) return
     let stale = false
     listFolder(at).then(
-      (l) => !stale && setListing({ breadcrumbs: l.breadcrumbs, folders: l.entries.filter((e): e is Folder => e.kind === 'folder') }),
-      () => {},
+      (l) => !stale && setListingResult({ at, listing: { breadcrumbs: l.breadcrumbs, folders: l.entries.filter((e): e is Folder => e.kind === 'folder') } }),
+      () => !stale && setListingResult({ at }),
     )
     return () => {
       stale = true
@@ -205,7 +209,7 @@ export function MoveDialog({ entry, onMove, ...common }: Common & { entry: Entry
     : entries.filter((e): e is Folder => e.kind === 'folder' && samePath(e.path, path) && e !== entry)
   const destination = selected ? childPath(selected) : here
   const destinationId = selected ? (selected.id ?? null) : at
-  const blocked = api ? destinationId === from : samePath(destination, entry.path)
+  const blocked = api ? !listing || destinationId === from : samePath(destination, entry.path)
   const isOwnFolder = (folder: Folder) => (api ? folder.id === from : samePath(childPath(folder), entry.path))
 
   function open(index: number) {
@@ -232,6 +236,9 @@ export function MoveDialog({ entry, onMove, ...common }: Common & { entry: Entry
             </span>
           ))}
         </nav>
+        {loadingFolders ? <LoadingStatus>Loading destination folders…</LoadingStatus> : api && !listing && (
+          <p role="alert" className="text-fyp-secondary text-secondary">Could not load destination folders.</p>
+        )}
         <ul className="scrollbar-fyp max-h-[222px] overflow-y-auto">
           {folders.map((folder) => (
             <li key={folder.name}>
@@ -261,7 +268,7 @@ export function MoveDialog({ entry, onMove, ...common }: Common & { entry: Entry
           disabled={blocked || busy}
           onClick={() => run(() => (onMove ? onMove(destinationId) : moveEntry(entry, destination)), common.onClose)}
         >
-          Move here
+          {busy ? 'Moving…' : 'Move here'}
         </button>
       </DialogFooter>
     </Dialog>
@@ -306,7 +313,7 @@ export function DeleteDialog({
             Close
           </button>
           <button type="button" className={button.primary} disabled={busy} onClick={() => run(onRestore!, common.onClose)}>
-            Restore
+            {busy ? 'Restoring…' : 'Restore'}
           </button>
         </DialogFooter>
       </Dialog>
@@ -348,7 +355,7 @@ export function DeleteDialog({
               : run(() => deleteEntry(entry), common.onClose)
           }
         >
-          Delete
+          {busy ? 'Deleting…' : 'Delete'}
         </button>
       </DialogFooter>
     </Dialog>
@@ -452,7 +459,7 @@ export function DownloadDialog({ items, onDownload, ...common }: Common & { item
           Cancel
         </button>
         <button type="button" data-autofocus disabled={busy} className={`${button.primary} disabled:cursor-wait`} onClick={download}>
-          {single ? 'Download' : 'Download ZIP'}
+          {busy ? 'Preparing download…' : single ? 'Download' : 'Download ZIP'}
         </button>
       </DialogFooter>
     </Dialog>
@@ -670,7 +677,7 @@ export function UploadDialog({
           Cancel
         </button>
         <button type="button" className={button.primary} disabled={busy || !files.length} onClick={() => run(upload, () => {})}>
-          {files.length ? `Upload ${plural(files.length, 'file')}` : 'Upload'}
+          {busy ? 'Checking upload…' : files.length ? `Upload ${plural(files.length, 'file')}` : 'Upload'}
         </button>
       </DialogFooter>
     </Dialog>
