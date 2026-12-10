@@ -3,27 +3,31 @@
 /* Design tokens: the only place colors and fonts are defined.
    Values mirror the "FYP" color and text styles in the Figma file "Arca NAS". */
 @theme {
-  --color-background: #e5e1d8; /* FYP/Background */
-  --color-primary: #111111; /* FYP/Primary */
-  --color-secondary: #666666; /* FYP/Secondary */
-  --color-border: #a9a9a4; /* FYP/Border */
-  --color-symbol-1: #c53d2f; /* FYP/Symbol_1 */
-  --color-symbol-2: #ffbc00; /* FYP/Symbol_2 */
-  --color-selected: #d2cec7; /* FYP/Selected */
+  --color-background: light-dark(#e5e1d8, #24221f); /* FYP/Background */
+  --color-primary: light-dark(#111111, #f2eadb); /* FYP/Primary */
+  --color-secondary: light-dark(#585650, #bcb1a1); /* FYP/Secondary */
+  --color-border: light-dark(#a9a9a4, #756d62); /* FYP/Border */
+  --color-symbol-1: light-dark(#a02c21, #ff9a86); /* FYP/Symbol_1 */
+  --color-symbol-2: light-dark(#ffbc00, #ffc65c); /* FYP/Symbol_2 */
+  --color-selected: light-dark(#d2cec7, #39342d); /* FYP/Selected */
 
   /* Raw color in the Figma Login Page (227:188) that is not an FYP style. */
-  --color-login-ink: #000000; /* USERNAME/PASSWORD labels and logo tagline */
+  --color-login-ink: light-dark(#000000, #f2eadb); /* USERNAME/PASSWORD labels and logo tagline */
 
   /* Raw colors in the app shell, copied from Seann's Main Page (54:133). */
-  --color-shell-ink: #000000; /* sidebar nav labels */
-  --color-status-online: #4e9b66; /* footer status dot, Protected dot in Files */
+  --color-shell-ink: light-dark(#000000, #f2eadb); /* sidebar nav labels */
+  --color-status-online: light-dark(#3d8053, #78c792); /* footer status dot, Protected dot in Files */
 
   /* Raw colors of the Files Back / Forward / Refresh buttons (199:132). */
-  --color-nav-line: #bdb9b1; /* button square */
-  --color-nav-ink: #242424; /* arrow stroke */
+  --color-nav-line: light-dark(#827c72, #8a8072); /* button square */
+  --color-nav-ink: light-dark(#242424, #e0d5c4); /* arrow stroke */
 
   /* Raw values in Seann's FILES / VERSIONS and Sort frames (Main Page, 2026-10-29). */
-  --color-badge-ink: #ffffff; /* "CURRENT" badge text (328:3) */
+  --color-badge-ink: light-dark(#ffffff, #24221f); /* "CURRENT" badge text (328:3) */
+  --color-scrim: #111111;
+  --color-preview-ink: #f2eadb;
+  --color-preview-accent: #ff9a86;
+  --color-focus-ring: light-dark(#a02c21, #ffc65c);
   --shadow-menu: 4px 4px 4px rgb(0 0 0 / 0.25); /* row "⋮" and Sort menus (331:376, 280:3363) */
 
   --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
@@ -106,6 +110,13 @@
    still left the Dashboard taller than the window once the footer came back. */
 :root {
   --ui-zoom: 1;
+  color-scheme: light dark;
+}
+:root[data-theme='light'] {
+  color-scheme: only light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 html {
   zoom: var(--ui-zoom);
@@ -181,4 +192,71 @@ body {
     border-radius: 4px;
     background: var(--color-secondary) padding-box;
   }
+}
+
+/* A single opening gesture gives an empty archive a visible arrival. */
+.archive-box {
+  position: relative;
+  width: 108px;
+  height: 76px;
+  color: var(--color-primary);
+}
+.archive-box__shadow {
+  position: absolute;
+  inset: auto 2px 4px;
+  border-bottom: 1px solid var(--color-border);
+}
+.archive-box__body {
+  position: absolute;
+  inset: auto 16px 6px;
+  height: 37px;
+  display: grid;
+  place-items: center;
+  border: 2px solid currentColor;
+  border-radius: 0 0 3px 3px;
+  background: var(--color-selected);
+}
+.archive-box__body > span {
+  width: 25px;
+  height: 12px;
+  border: 1px solid currentColor;
+  background: var(--color-background);
+}
+.archive-box__lid {
+  position: absolute;
+  inset: auto 11px 43px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-radius: 3px;
+  background: var(--color-background);
+  transform: translate(-2px, -8px) rotate(-12deg);
+  transform-origin: left center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .archive-box__lid {
+    animation: open-archive 460ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+}
+@keyframes open-archive {
+  from { transform: translate(0) rotate(0); }
+  70% { transform: translate(-3px, -10px) rotate(-15deg); }
+}
+
+
+.theme-moon {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: -4px 3px 0 0 currentColor;
+  transform: translate(2px, -2px);
+}
+.theme-sun {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  box-shadow: 0 -9px 0 -4px currentColor, 0 9px 0 -4px currentColor,
+    9px 0 0 -4px currentColor, -9px 0 0 -4px currentColor,
+    6px 6px 0 -4px currentColor, -6px -6px 0 -4px currentColor,
+    6px -6px 0 -4px currentColor, -6px 6px 0 -4px currentColor;
 }
