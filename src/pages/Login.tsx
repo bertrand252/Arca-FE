@@ -6,7 +6,7 @@ import { ApiError, login, type User } from '../api'
 // Figma: "Login Page" 227:188 (normal) and 235:409 (wrong password), page
 // "Main Page", section "Website". Values are in docs/login-spec.md.
 const fieldClass =
-  'h-[40px] w-full rounded-[5px] border border-secondary bg-transparent px-[15px] text-fyp-secondary text-primary placeholder:text-secondary outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-symbol-2'
+  'h-12 w-full rounded-[5px] border border-secondary bg-transparent px-5 text-base text-primary placeholder:text-secondary outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring sm:h-14 sm:px-6 sm:text-lg'
 
 export function Login({ onLogin }: { onLogin: (user: User) => void }) {
   const [username, setUsername] = useState('')
@@ -17,6 +17,7 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    if (loading) return
     setError(null)
     setLoading(true)
     try {
@@ -44,21 +45,22 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
         <p className="text-fyp-metadata text-primary">01 / AUTHENTICATION</p>
       </header>
 
-      <div className="flex flex-col items-center gap-[20px]">
+      <div className="flex flex-col items-center gap-6 sm:gap-7">
         <h1 className="flex flex-col items-center">
-          <ArcaLogo className="h-[65px] w-[245px] text-primary" />
-          <span className="font-mono text-[18px] leading-[normal] font-normal text-login-ink uppercase">
+          <ArcaLogo className="aspect-[245/65] w-60 text-primary sm:w-80" />
+          <span className="font-mono text-[17px] leading-normal font-normal text-login-ink uppercase sm:text-[23px]">
             Private Digital Archive
           </span>
         </h1>
 
         <form
           onSubmit={handleSubmit}
-          className={`flex w-[493px] max-w-full flex-col border border-primary px-[20px] py-[24px] sm:px-[35px] sm:py-[32px] ${error ? 'gap-[15px]' : 'gap-[28px]'}`}
+          aria-busy={loading}
+          className={`flex w-full max-w-[600px] flex-col border border-primary px-5 py-7 sm:px-10 sm:py-9 ${error ? 'gap-5' : 'gap-7'}`}
         >
-          <div className="flex flex-col gap-[7px]">
-            <div className="flex flex-col gap-[5px]">
-              <label htmlFor="username" className="text-fyp-body text-login-ink">
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <label htmlFor="username" className="text-base text-login-ink sm:text-lg">
                 USERNAME
               </label>
               <input
@@ -72,15 +74,15 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
               />
             </div>
 
-            <div className="flex flex-col gap-[5px]">
-              <label htmlFor="password" className="text-fyp-body text-login-ink">
+            <div className="flex flex-col gap-2">
+              <label htmlFor="password" className="text-base text-login-ink sm:text-lg">
                 PASSWORD
               </label>
               <div className="relative">
                 <input
                   id="password"
                   type={showPassword ? 'text' : 'password'}
-                  className={`${fieldClass} pr-[44px]`}
+                  className={`${fieldClass} pr-16 sm:pr-16`}
                   placeholder="Enter password"
                   autoComplete="current-password"
                   required
@@ -92,7 +94,7 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute top-1/2 right-[16px] -translate-y-1/2 text-secondary hover:text-primary"
+                  className="absolute top-1/2 right-1 grid size-11 -translate-y-1/2 place-items-center rounded-sm text-secondary hover:text-primary focus-visible:outline-2 focus-visible:outline-focus-ring"
                 >
                   <EyeIcon off={!showPassword} />
                 </button>
@@ -100,7 +102,7 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
             </div>
 
             {error && (
-              <p role="alert" className="text-fyp-secondary text-symbol-1">
+              <p role="alert" className="text-base text-symbol-1">
                 {error}
               </p>
             )}
@@ -109,15 +111,24 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
           <button
             type="submit"
             disabled={loading}
-            className="hover-dim flex h-[34px] w-full items-center justify-center gap-[14px] rounded-[5px] bg-symbol-1 text-fyp-secondary text-background disabled:cursor-wait disabled:opacity-60"
+            className="hover-dim flex h-12 w-full items-center justify-center gap-[14px] rounded-[5px] bg-symbol-1 text-base text-background disabled:cursor-wait disabled:opacity-60 sm:h-14 sm:text-lg"
           >
-            SIGN IN
-            {/* Figma export of the button's arrow vector (232:268). */}
-            <svg viewBox="0 0 17 7.6155" className="h-[7.62px] w-[17px]" fill="currentColor" aria-hidden="true">
-              <path d="M13.1923 7.6155L12.4788 6.90775L15.0788 4.30775H0V3.30775H15.0788L12.4845 0.70775L13.198 0L17 3.80775L13.1923 7.6155Z" />
-            </svg>
+            {loading ? 'SIGNING IN…' : 'SIGN IN'}
+            {loading ? (
+              <span
+                aria-hidden="true"
+                className="size-4 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin"
+              />
+            ) : (
+              <svg viewBox="0 0 17 7.6155" className="h-[7.62px] w-[17px]" fill="currentColor" aria-hidden="true">
+                <path d="M13.1923 7.6155L12.4788 6.90775L15.0788 4.30775H0V3.30775H15.0788L12.4845 0.70775L13.198 0L17 3.80775L13.1923 7.6155Z" />
+              </svg>
+            )}
           </button>
         </form>
+        <p role="status" className="min-h-6 text-center text-base text-secondary">
+          {loading ? 'Checking your credentials…' : ''}
+        </p>
       </div>
 
       <footer className="flex items-center justify-between">
