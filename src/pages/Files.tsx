@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { FileListMessage, type FileListMessageKind } from '../components/FileListMessage'
+import { LoadingStatus } from '../components/LoadingStatus'
+import { RequestError } from '../components/RequestError'
 import { Menu, MenuItem } from '../components/Menu'
 import { Shell, type Screen } from '../components/Shell'
 import { Icon, type IconName } from '../components/icons'
@@ -76,7 +79,7 @@ const wideOnly = 'hidden md:block' // TYPE, SIZE, MODIFIED cells
 const checkboxHit = 'group -ml-[11.5px] flex w-[40.5px] shrink-0 items-center pl-[11.5px] lg:w-[52.5px]'
 // Hover (Wir, 2026-10-16; not drawn yet): the box fills with FYP/Selected.
 const checkboxIcon = 'rounded-[2px] text-primary group-hover:bg-selected'
-const menuHit = '-mr-[11.5px] -ml-[12px] flex h-[36px] w-[58.5px] shrink-0 items-center justify-end pr-[11.5px] lg:-ml-[24px] lg:w-[70.5px]'
+const menuHit = '-mr-[11.5px] -ml-[12px] flex h-11 w-[58.5px] shrink-0 items-center justify-end pr-[11.5px] lg:-ml-[24px] lg:w-[70.5px]'
 // Toolbar buttons (261:1853): padding 4 / 6, radius 2, icon gap 10,
 // FYP/Selected on hover (as drawn in 253:25817).
 const toolButton = 'hover-fill flex items-center gap-[10px] rounded-[2px] px-[6px] py-[4px] text-fyp-secondary text-primary'
@@ -125,7 +128,7 @@ type FilesProps = {
   user: User
   unprotectedOnly: boolean // opened from the Dashboard links
   uploadOnOpen: boolean // opened from the Dashboard's top-bar upload icon
-  onLogout: () => void
+  onLogout: () => Promise<void>
   onNavigate: (screen: Screen) => void
 }
 
@@ -142,15 +145,18 @@ function apiOrdering(sortBy: SortKey, newFirst: boolean) {
 // folder rows are kept by path ("Documents/University" → 5; "" is root).
 function useApiListing(folder: string[], query: string, unprotectedOnly: boolean, ordering: string | null) {
   const ids = useRef(new Map<string, number | null>([['', null]]))
-  const [entries, setEntries] = useState<Entry[] | null>(null) // null until the first answer
-  const [error, setError] = useState<string | null>(null)
-  const [quota, setQuota] = useState<{ used: number; limit: number } | null | undefined>(undefined) // null: no quota set
+  const [result, setResult] = useState<
+    { key: string; tick: number; entries: Entry[]; error?: never } | { key: string; tick: number; entries?: never; error: string } | null
+  >(null)
+  const search = query.trim()
+  const key = JSON.stringify([folder, search, unprotectedOnly, ordering])
+  const current = result?.key === key ? result : null
+  const [quotaResult, setQuotaResult] = useState<{ tick: number; quota?: { used: number; limit: number } | null }>()
   const [tick, setTick] = useState(0) // Refresh
 
   useEffect(() => {
     if (USE_MOCKS) return
     let stale = false
-    const search = query.trim()
     const timer = setTimeout(async () => {
       try {
         const folderId = ids.current.get(folder.join('/')) ?? null
@@ -163,40 +169,51 @@ function useApiListing(folder: string[], query: string, unprotectedOnly: boolean
           next = await listFiles({ folderId: null, search: '', ordering: ordering ?? 'name', unprotected: true, allFolders: true })
         else {
           const listing = await listFolder(folderId)
+          if (stale) return
           listing.breadcrumbs.slice(1).forEach((b, i, all) => ids.current.set(all.slice(0, i + 1).map((c) => c.name).join('/'), b.id))
           for (const e of listing.entries) if (e.kind === 'folder') ids.current.set([...e.path, e.name].join('/'), e.id!)
           next = listing.entries
           // /api/folders/ is always by name A to Z and has no filter.
           if (ordering && ordering !== 'name') next = [...next.filter((e) => e.kind === 'folder'), ...(await files(false))]
         }
-        if (!stale) {
-          setEntries(next)
-          setError(null)
-        }
+        if (!stale) setResult({ key, tick, entries: next })
       } catch (e) {
-        if (!stale) setError(e instanceof Error ? e.message : 'Could not load this folder.')
+        if (!stale) setResult({ key, tick, error: e instanceof Error ? e.message : 'Could not load this folder.' })
       }
     }, search ? 250 : 0) // wait for typing to pause
     return () => {
       stale = true
       clearTimeout(timer)
     }
-  }, [folder, query, unprotectedOnly, ordering, tick])
+  }, [folder, search, unprotectedOnly, ordering, tick, key])
 
   useEffect(() => {
-    if (!USE_MOCKS) getQuota().then(setQuota, () => setQuota(undefined))
+    if (USE_MOCKS) return
+    let active = true
+    getQuota().then(
+      (quota) => { if (active) setQuotaResult({ tick, quota }) },
+      () => { if (active) setQuotaResult({ tick }) },
+    )
+    return () => { active = false }
   }, [tick])
 
   // Reload after every create / rename / move / delete / restore / upload.
   useEffect(() => onFilesChanged(() => setTick((t) => t + 1)), [])
 
   return {
-    entries,
-    error,
-    quota,
+    entries: current?.entries,
+    error: current?.error,
+    loading: !USE_MOCKS && current === null,
+    refreshing: !USE_MOCKS && !!current?.entries && current.tick !== tick,
+    quota: quotaResult?.quota,
+    quotaLoading: !USE_MOCKS && quotaResult?.tick !== tick,
     tick,
     folderId: ids.current.get(folder.join('/')) ?? null, // the open folder (null = root)
     refresh: () => setTick((t) => t + 1),
+    retry: () => {
+      setResult(null)
+      setTick((t) => t + 1)
+    },
   }
 }
 
@@ -231,34 +248,43 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   const versionsEntry = allFiles.find((f) => keyOf(f) === versionsKey) ?? null
 
   // API: the Details panel and FILES / VERSIONS load their own data.
-  const [apiDetails, setApiDetails] = useState<FileEntry | null>(null)
-  const [apiVersions, setApiVersions] = useState<{ id: number; versions: Version[] } | null>(null)
+  const [apiDetails, setApiDetails] = useState<{ id: number; tick: number; file?: FileEntry } | null>(null)
+  const [apiVersions, setApiVersions] = useState<{ id: number; tick: number; versions?: Version[] } | null>(null)
+  const [detailsAttempt, setDetailsAttempt] = useState(0)
+  const [versionsAttempt, setVersionsAttempt] = useState(0)
   const detailsId = USE_MOCKS ? undefined : detailsEntry?.id
   const versionsId = USE_MOCKS ? undefined : versionsEntry?.id
   useEffect(() => {
     if (detailsId === undefined) return
     let stale = false
-    getFile(detailsId).then((file) => !stale && setApiDetails(file), () => !stale && setApiDetails(null))
+    getFile(detailsId).then(
+      (file) => !stale && setApiDetails({ id: detailsId, tick: remote.tick, file }),
+      () => !stale && setApiDetails({ id: detailsId, tick: remote.tick }),
+    )
     return () => {
       stale = true
     }
-  }, [detailsId, remote.tick])
+  }, [detailsId, remote.tick, detailsAttempt])
   useEffect(() => {
     if (versionsId === undefined || !versionsEntry) return
     let stale = false
-    getVersions(versionsEntry).then((versions) => !stale && setApiVersions({ id: versionsId, versions }), () => {})
+    getVersions(versionsEntry).then(
+      (versions) => !stale && setApiVersions({ id: versionsId, tick: remote.tick, versions }),
+      () => !stale && setApiVersions({ id: versionsId, tick: remote.tick }),
+    )
     return () => {
       stale = true
     }
-  }, [versionsId, remote.tick]) // not versionsEntry: a new object every render
-  // While GET /api/files/{id}/ loads, the list entry fills the panel (uploader,
-  // version and SHA-256 show "—"), so the panel never unmounts and the list
-  // does not change width.
-  const details = USE_MOCKS ? detailsEntry : apiDetails && apiDetails.id === detailsId ? apiDetails : detailsEntry
+  }, [versionsId, remote.tick, versionsAttempt]) // not versionsEntry: a new object every render
+  // Keep the file name and panel width while more details load.
+  const detailsResult = apiDetails?.id === detailsId && apiDetails?.tick === remote.tick ? apiDetails : null
+  const details = detailsResult?.file ?? detailsEntry
+  const detailsLoading = detailsId !== undefined && !detailsResult
+  const versionsResult = apiVersions?.id === versionsId && apiVersions?.tick === remote.tick ? apiVersions : null
   const versionsFile = USE_MOCKS
     ? versionsEntry
-    : versionsEntry && apiVersions && apiVersions.id === versionsId
-      ? { ...versionsEntry, versions: apiVersions.versions }
+    : versionsEntry && versionsResult?.versions?.length
+      ? { ...versionsEntry, versions: versionsResult.versions }
       : null
 
   const order = (a: Entry, b: Entry) => (newFirst ? 1 : -1) * compare[sortBy](a, b)
@@ -275,6 +301,18 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   const rows = listed.filter(
     (e) => e.name.toLowerCase().includes(query.trim().toLowerCase()) && (!shown.size || (e.kind === 'file' && shown.has(e.protection))),
   )
+  const emptyState: FileListMessageKind | null =
+    remote.loading || rows.length
+      ? null
+      : remote.error
+        ? 'error'
+        : shown.size && listed.some((entry) => entry.name.toLowerCase().includes(query.trim().toLowerCase()))
+          ? 'filtered'
+          : query.trim()
+            ? 'search'
+            : unprotectedOnly
+              ? 'protected'
+              : 'empty'
   const selectedEntries = rows.filter((e) => selected.has(keyOf(e)))
   const allChecked = rows.length > 0 && rows.every((e) => selected.has(keyOf(e)))
   // One file: a plain link (streams to disk). Several items, or a folder
@@ -297,6 +335,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
       setForward(forward.slice(1))
       setBack([...back, folder])
     }
+    setRowMenu(null)
     setFolder(path)
     setUnprotectedOnly(false)
     setQuery('')
@@ -347,9 +386,8 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   function openRowMenu(entry: Entry, button: HTMLElement) {
     const row = button.closest<HTMLElement>('[role=row]')!
     opener.current = button
-    // Level with the top of the 22 × 22 circle behind "⋮" (6.5 below the row
-    // top, Seann's fix 275:1885); offsets ignore the page zoom.
-    setRowMenu({ entry, top: row.offsetTop + 6.5 - list.current!.scrollTop })
+    // Align the menu with the top of the centered 22px action circle.
+    setRowMenu({ entry, top: row.offsetTop + (row.offsetHeight - 22) / 2 - list.current!.scrollTop })
   }
 
   function rowAction(kind: RowAction, entry: Entry) {
@@ -357,6 +395,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
     if (kind === 'versions') {
       // FILES / VERSIONS keeps the file's Details panel open (328:3), except
       // below 1024 wide, where the panel would cover the page.
+      setApiVersions(null)
       setVersionsKey(keyOf(entry))
       setDetailsKey(matchMedia('(min-width: 1024px)').matches ? keyOf(entry) : null)
       setSelected(new Set())
@@ -409,7 +448,13 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
           }}
         />
       }
-      panel={details && <DetailsPanel file={details} onClose={() => setDetailsKey(null)} />}
+      panel={details && <DetailsPanel file={details} loading={detailsLoading} failed={!!detailsResult && !detailsResult.file} onRetry={() => {
+        setApiDetails(null)
+        setDetailsAttempt((attempt) => attempt + 1)
+      }} onClose={() => {
+        setApiDetails(null)
+        setDetailsKey(null)
+      }} />}
     >
       <div className="flex min-h-0 flex-1 flex-col">
         {/* Title; "FILES / VERSIONS" while the Versions sub-page is open (328:3). */}
@@ -418,17 +463,17 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
         <section className="flex flex-col gap-[16px] border-b border-border pb-[16px] md:flex-row md:items-end md:justify-between">
           <div className="flex min-w-0 flex-col">
             <span className="text-fyp-body text-primary">02</span>
-            <h1 className="text-fyp-title text-primary">{versionsFile ? 'Files / Versions' : 'Files'}</h1>
+            <h1 className="text-fyp-title text-primary">{versionsEntry ? 'Files / Versions' : 'Files'}</h1>
             <div className="flex min-h-[23px] flex-wrap items-center gap-y-[6px]">
               <nav aria-label="History" className="flex gap-[9px]">
                 {/* On FILES / VERSIONS, Back returns to the file list. */}
                 <NavButton
                   icon="back"
                   label="Back"
-                  disabled={!versionsFile && !back.length}
-                  onClick={() => (versionsFile ? setVersionsKey(null) : open(back[back.length - 1], 'back'))}
+                  disabled={!versionsEntry && !back.length}
+                  onClick={() => (versionsEntry ? setVersionsKey(null) : open(back[back.length - 1], 'back'))}
                 />
-                <NavButton icon="forward" label="Forward" disabled={!!versionsFile || !forward.length} onClick={() => open(forward[0], 'forward')} />
+                <NavButton icon="forward" label="Forward" disabled={!!versionsEntry || !forward.length} onClick={() => open(forward[0], 'forward')} />
                 {/* Reloads the folder, quota and open Details from the API; the mock never changes. */}
                 <NavButton icon="refresh" label="Refresh" onClick={remote.refresh} />
               </nav>
@@ -450,6 +495,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
           </div>
           <div className="flex w-full shrink-0 flex-col gap-[5px] text-fyp-secondary text-primary md:w-[240px]">
             <span>STORAGE</span>
+            {remote.quotaLoading ? <LoadingStatus>Loading storage quota…</LoadingStatus> : <>
             <div className="flex justify-between">
               <span>{storageText}</span>
               {(USE_MOCKS || quota) && <span>{used}%</span>}
@@ -458,11 +504,23 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
               {/* Red above 85% (frame 287:2). */}
               <div className={`h-full ${used > 85 ? 'bg-symbol-1' : 'bg-primary'}`} style={{ width: `${Math.min(used, 100)}%` }} />
             </div>
+            </>}
           </div>
         </section>
 
         {versionsFile ? (
           <VersionsView file={versionsFile} />
+        ) : versionsEntry ? (
+          <div className="py-4">
+            {!versionsResult ? <LoadingStatus>Loading version history…</LoadingStatus> : versionsResult.versions ? (
+              <p className="text-fyp-secondary text-secondary">No versions found.</p>
+            ) : (
+              <RequestError message="Couldn’t load this file’s version history." onRetry={() => {
+                setApiVersions(null)
+                setVersionsAttempt((attempt) => attempt + 1)
+              }} />
+            )}
+          </div>
         ) : (
         <>
         {/* Toolbar (261:1853): New, Download (only with a selection), Move, Delete; 61 high, gap 50. */}
@@ -547,8 +605,10 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
           </button>
         </section>
 
+        {remote.refreshing && <div className="py-2"><LoadingStatus>Refreshing files…</LoadingStatus></div>}
+        <span role="status" className="sr-only">{remote.loading ? 'Loading files…' : ''}</span>
         {/* File list; it scrolls inside Main when it is taller than the window. */}
-        <div role="table" aria-label="Files" className="relative flex min-h-0 flex-1 flex-col">
+        <div role="table" aria-label="Files" aria-busy={remote.loading} className="relative flex min-h-0 flex-1 flex-col">
           {/* Header (278:2750): 51 high, padding 15 / 7 / 15 / 12, gap 48, the full
               816 width; NAME takes 230 like the rows, SORT sits in a 55 column. */}
           <div role="row" className={`${headerColumns} border-b border-border py-[15px] pr-[7px] pl-[12px] text-fyp-secondary text-primary`}>
@@ -557,6 +617,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                 type="button"
                 className={`${checkboxHit} h-[50px]`}
                 aria-label={allChecked ? 'Clear selection' : 'Select all'}
+                disabled={!rows.length}
                 onClick={() => select(allChecked ? new Set() : new Set(rows.map(keyOf)))}
               >
                 <Icon name={allChecked ? 'checked' : 'checkbox'} className={checkboxIcon} />
@@ -602,6 +663,32 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
             onScroll={() => setRowMenu(null)}
             className="scrollbar-fyp min-h-0 flex-1 overflow-y-auto pr-[3px] [scrollbar-gutter:stable]"
           >
+          {remote.loading && (
+            <div role="row">
+              <div role="cell" aria-colspan={6} className="px-4 pt-4 pb-2">
+                <p className="mb-3 text-fyp-secondary text-secondary">Loading files…</p>
+                {[72, 48, 60].map((width) => (
+                  <div key={width} aria-hidden="true" className="border-b border-border py-3">
+                    <div className="h-2 rounded-sm bg-selected" style={{ width: `${width}%` }} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {emptyState && (
+            <FileListMessage
+              kind={emptyState}
+              error={remote.error}
+              onUpload={(button) => {
+                opener.current = button
+                setUploadOpen(true)
+              }}
+              onClearSearch={() => setQuery('')}
+              onClearFilter={() => setShown(new Set())}
+              onClearUnprotected={() => setUnprotectedOnly(false)}
+              onRetry={remote.retry}
+            />
+          )}
           {rows.map((entry) => {
             const key = keyOf(entry)
             const isSelected = selected.has(key)
@@ -616,12 +703,12 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                 role="row"
                 aria-selected={isSelected}
                 // A selected row only shows the checked box (Seann, 261:1853).
-                className={`${columns} relative border-b border-border py-[8px] [@media(hover:hover)]:has-[[data-open]:hover]:bg-selected`}
+                className={`${columns} relative border-b border-border py-3 [@media(hover:hover)]:has-[[data-open]:hover]:bg-selected`}
               >
                 <span role="cell" className="flex h-[20px] items-center">
                   <button
                     type="button"
-                    className={`${checkboxHit} h-[36px]`}
+                    className={`${checkboxHit} h-11`}
                     aria-label={`Select ${entry.name}`}
                     aria-pressed={isSelected}
                     onClick={() => toggle(key)}
@@ -630,18 +717,16 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                   </button>
                 </span>
                 {entry.kind === 'file' && (
-                  // Centered in the 24 gap below 1024 (rows are taller on phones).
                   <Dot
-                    className={`pointer-events-none absolute top-1/2 left-[36.5px] -translate-y-1/2 lg:top-[15px] lg:left-[48px] lg:translate-y-0 ${dotColor[entry.protection]}`}
+                    className={`pointer-events-none absolute top-1/2 left-[36.5px] -translate-y-1/2 lg:left-[48px] ${dotColor[entry.protection]}`}
                   />
                 )}
                 <span role="cell" className="flex min-w-0">
-                  {/* The full row height: -8 / +8 over the row's padding. */}
                   <button
                     type="button"
                     data-open
                     onClick={() => clickRow(entry)}
-                    className="group/name -my-[8px] flex w-full min-w-0 items-center gap-[25px] py-[8px] text-left"
+                    className="group/name -my-3 flex w-full min-w-0 items-center gap-[25px] py-3 text-left"
                   >
                     <span className="flex size-[20px] shrink-0 items-center justify-center text-primary">
                       <Icon name={iconFor(entry)} />
@@ -691,7 +776,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
             )
           })}
         </div>
-        {rowMenu && (
+        {rowMenu && rows.includes(rowMenu.entry) && (
           <RowMenu
             entry={rowMenu.entry}
             top={rowMenu.top}
@@ -780,7 +865,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
       {/* Summary and legend at the bottom of Main (278:2891): 44 high, padding
           13 / 0, gap 20. With the Dashboard's Unprotected filter, the chip and
           counts take its place (no Seann frame yet). FILES / VERSIONS has none (328:3). */}
-      {!versionsFile && (
+      {!versionsEntry && (
         <section className="flex flex-wrap items-center gap-x-[20px] gap-y-[8px] py-[13px] text-fyp-secondary text-secondary">
           {unprotectedOnly ? (
             <>
@@ -791,22 +876,17 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                   ×
                 </button>
               </span>
-              <span>
-                Showing {listed.length} of {plural(allFiles.length, 'file')} ·
-              </span>
+              {!remote.loading && !remote.error && (
+                <span>Showing {rows.length} of {plural(allFiles.length, 'file')} ·</span>
+              )}
               <Legend className="bg-symbol-1">{red} no backup copy</Legend>
               <Legend className="bg-symbol-2">{yellow} pending verification</Legend>
             </>
           ) : (
             <>
-              <span role={remote.error ? 'alert' : undefined} className={remote.error ? 'text-symbol-1' : undefined}>
-                {remote.error ??
-                  (!USE_MOCKS && !remote.entries
-                    ? '' // still loading
-                    : listed.length
-                      ? [folders && plural(folders, 'folder'), files && plural(files, 'file')].filter(Boolean).join(' · ')
-                      : 'Empty folder')}
-              </span>
+              {listed.length > 0 && (
+                <span>{[folders && plural(folders, 'folder'), files && plural(files, 'file')].filter(Boolean).join(' · ')}</span>
+              )}
               <Legend className="bg-status-online">Protected</Legend>
               <Legend className="bg-symbol-1">No verified copy</Legend>
               <Legend className="bg-symbol-2">Pending verification</Legend>
@@ -985,7 +1065,7 @@ function RowMenu({
 
 function SearchBox({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
-    <label className="flex h-[36px] w-full items-center gap-[15px] rounded-[2px] lg:w-[641px] border border-border px-[10px] focus-within:outline-2 focus-within:outline-symbol-2">
+    <label className="flex h-11 w-full items-center gap-[15px] rounded-[2px] border border-border px-4 focus-within:outline-2 focus-within:outline-focus-ring lg:w-[641px]">
       <Icon name="search" className="text-primary" />
       <input
         type="search"
@@ -993,7 +1073,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
         placeholder="Search files, folders, or keywords..."
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="min-w-0 flex-1 bg-transparent text-fyp-body text-primary outline-none placeholder:text-secondary"
+        className="h-full min-w-0 flex-1 bg-transparent text-fyp-body text-primary outline-none placeholder:text-secondary"
       />
     </label>
   )
@@ -1026,7 +1106,7 @@ function Legend({ className, children }: { className: string; children: ReactNod
   )
 }
 
-function DetailsPanel({ file, onClose }: { file: FileEntry; onClose: () => void }) {
+function DetailsPanel({ file, loading, failed, onClose, onRetry }: { file: FileEntry; loading: boolean; failed: boolean; onClose: () => void; onRetry: () => void }) {
   const section = 'flex flex-col gap-[5px] border-b border-border pb-[15px]'
   return (
     // 293 wide, padding 15 / 23.5 (Seann, 278:2902).
@@ -1048,6 +1128,9 @@ function DetailsPanel({ file, onClose }: { file: FileEntry; onClose: () => void 
           ×
         </button>
       </div>
+      {loading ? <LoadingStatus>Loading file details…</LoadingStatus> : failed ? (
+        <RequestError message="Couldn’t load details for this file." onRetry={onRetry} />
+      ) : <>
       <dl className={section}>
         <Field label="LOCATION">/ {file.path.join(' / ')}</Field>
         <Field label="SIZE">{file.size}</Field>
@@ -1075,6 +1158,7 @@ function DetailsPanel({ file, onClose }: { file: FileEntry; onClose: () => void 
         </Field>
         <Field label="VERIFICATION">{file.verification}</Field>
       </dl>
+      </>}
     </aside>
   )
 }
