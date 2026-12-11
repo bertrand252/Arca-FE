@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { getSystem, USE_MOCKS, type User } from '../api'
 import { UploadTray } from '../pages/FilesDialogs'
 import { ArcaSidebarLogo } from './ArcaLogo'
+import { ThemeSwitch } from './ThemeSwitch'
 import { Icon, type IconName } from './icons'
 
 // App shell (sidebar, top bar, account menu, footer) shared by Dashboard and
@@ -22,7 +23,7 @@ type ShellProps = {
   active: Screen
   user: User
   uptime: string
-  onLogout: () => void
+  onLogout: () => Promise<void>
   onNavigate: (screen: Screen) => void
   onUpload: () => void // top-bar upload icon
   search?: ReactNode // left side of the top bar (Files)
@@ -120,7 +121,7 @@ function SidebarDrawer({
   }, [])
   return (
     <div className="fixed inset-0 z-50 lg:hidden" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div className="absolute inset-0 bg-primary/60" onClick={onClose} />
+      <div className="absolute inset-0 bg-scrim/60" onClick={onClose} />
       <div role="dialog" aria-modal="true" aria-label="Menu" className="absolute inset-y-0 left-0 flex w-[260px] bg-background">
         <Sidebar active={active} onNavigate={onNavigate} drawer />
         <button
@@ -216,7 +217,7 @@ function TopBar({
   search,
 }: {
   user: User
-  onLogout: () => void
+  onLogout: () => Promise<void>
   onUpload: () => void
   onMenu: () => void
   onNavigate: (screen: Screen) => void
@@ -225,21 +226,22 @@ function TopBar({
   return (
     // Below 1024: burger and logo on the left, and the bar sticks to the top of
     // the window while the page scrolls (the search row is in Shell, under it).
-    <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-background px-[16px] py-[12px] lg:static lg:z-auto lg:px-[33px] lg:py-0">
-      <div className="flex items-center gap-[16px] lg:hidden">
+    <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border bg-background px-[12px] py-[12px] sm:px-[16px] lg:static lg:z-auto lg:px-[33px] lg:py-0">
+      <div className="flex shrink-0 items-center gap-2 sm:gap-[16px] lg:hidden">
         <button type="button" aria-label="Open menu" onClick={onMenu} className="hover-dim flex size-[24px] items-center justify-center text-primary">
           <Icon name="menu" />
         </button>
         <HomeLink onNavigate={onNavigate} className="flex">
-          <ArcaSidebarLogo className="h-[28px] w-[115px] text-primary" />
+          <ArcaSidebarLogo className="h-[28px] w-[90px] text-primary sm:w-[115px]" />
         </HomeLink>
       </div>
       {search ? <div className="hidden lg:block">{search}</div> : <span className="hidden lg:block" />}
       {/* Upload icon 15 × 19, 25 before the user name (Seann's Files frames, back on 2026-10-29). */}
-      <div className="relative flex items-center gap-[25px] text-primary">
-        <button type="button" aria-label="Upload files" onClick={onUpload} className="hover-dim flex">
+      <div className="relative flex min-w-0 items-center gap-1 text-primary sm:gap-[12px]">
+        <button type="button" aria-label="Upload files" onClick={onUpload} className="hover-fill grid size-11 shrink-0 place-items-center rounded-[3px] active:bg-selected focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
           <Icon name="upload" />
         </button>
+        <ThemeSwitch />
         <AccountMenu user={user} onLogout={onLogout} />
       </div>
     </header>
@@ -257,9 +259,15 @@ export function formatUptime(seconds: number) {
 // `uptime` is the mock value; with the API it is the server uptime from
 // GET /api/dashboard/system/ (since the OS booted).
 function Footer({ uptime: mockUptime }: { uptime: string }) {
-  const [uptime, setUptime] = useState(USE_MOCKS ? mockUptime : '—')
+  const [uptime, setUptime] = useState<string | null>(USE_MOCKS ? mockUptime : null)
   useEffect(() => {
-    if (!USE_MOCKS) getSystem().then((s) => setUptime(formatUptime(s.uptime_seconds)), () => {})
+    if (USE_MOCKS) return
+    let active = true
+    getSystem().then(
+      (s) => { if (active) setUptime(formatUptime(s.uptime_seconds)) },
+      () => { if (active) setUptime('Unavailable') },
+    )
+    return () => { active = false }
   }, [])
   return (
     // Below 1024 the two groups stack.
@@ -273,14 +281,26 @@ function Footer({ uptime: mockUptime }: { uptime: string }) {
         <span className="size-[7px] rounded-full bg-status-online" />
         <span>SYSTEM ONLINE</span>
         <span aria-hidden="true">|</span>
-        <span>UPTIME {uptime}</span>
+        <span>UPTIME {uptime ?? 'Loading…'}</span>
       </p>
     </footer>
   )
 }
 
-function AccountMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
+function AccountMenu({ user, onLogout }: { user: User; onLogout: () => Promise<void> }) {
   const [open, setOpen] = useState(false)
+  const [logoutState, setLogoutState] = useState<'idle' | 'pending' | 'failed'>('idle')
+  const pending = logoutState === 'pending'
+
+  async function logOut() {
+    if (pending) return
+    setLogoutState('pending')
+    try {
+      await onLogout()
+    } catch {
+      setLogoutState('failed')
+    }
+  }
 
   return (
     <>
@@ -288,32 +308,39 @@ function AccountMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="hover-link flex items-center gap-[15px] text-fyp-body text-primary"
+        onClick={() => { if (!pending) setOpen((v) => !v) }}
+        className="hover-link flex min-w-0 items-center gap-2 text-fyp-body text-primary sm:gap-[15px]"
       >
-        {user.username}
-        <Icon name="caret" />
+        <span className="truncate">{user.username}</span>
+        <Icon name="caret" className="shrink-0" />
       </button>
       {open && (
         <>
           {/* Click anywhere outside the menu to close it. */}
-          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
+          <div className="fixed inset-0 z-10" onClick={() => { if (!pending) setOpen(false) }} />
           <div
             role="menu"
-            className="absolute top-[39px] right-0 z-20 w-[200px] rounded-[2px] border border-border bg-background"
+            className="absolute top-full right-0 z-20 w-[200px] rounded-[2px] border border-border bg-background"
           >
             <div className="flex flex-col gap-[5px] border-b border-border p-[15px]">
-              <span className="text-fyp-body text-primary">{user.username}</span>
+              <span className="break-all text-fyp-body text-primary">{user.username}</span>
               {user.role && <span className="text-fyp-secondary text-secondary">{user.role}</span>}
             </div>
+            {logoutState === 'failed' && (
+              <p role="alert" className="px-[15px] pt-3 text-fyp-secondary text-symbol-1">
+                Couldn’t confirm logout. Try again before leaving.
+              </p>
+            )}
+            <span role="status" className="sr-only">{pending ? 'Logging out…' : ''}</span>
             <button
               type="button"
               role="menuitem"
-              onClick={onLogout}
-              className="hover-fill flex w-full items-center gap-[10px] p-[15px] text-fyp-secondary text-primary"
+              onClick={logOut}
+              disabled={pending}
+              className="hover-fill flex w-full items-center gap-[10px] p-[15px] text-fyp-secondary text-primary focus-visible:outline-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Icon name="logout" />
-              Log out
+              {pending ? 'Logging out…' : logoutState === 'failed' ? 'Retry logout' : 'Log out'}
             </button>
           </div>
         </>

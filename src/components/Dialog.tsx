@@ -55,7 +55,7 @@ export function Dialog({ title, width, onClose, returnFocus, children }: DialogP
 
   return (
     // On small screens the dialog keeps 16 from the edges and shrinks to fit.
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-primary/60 p-[16px]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/60 p-[16px]">
       <div
         ref={ref}
         role="dialog"
