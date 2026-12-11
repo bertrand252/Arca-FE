@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
 import { Shell, type Screen } from '../components/Shell'
 import { getDashboard, getSystem, reasonOf, USE_MOCKS, type DashboardApi, type Disk, type SystemApi, type User } from '../api'
+import { LoadingStatus } from '../components/LoadingStatus'
+import { RequestError } from '../components/RequestError'
 import { dashboard as data } from '../mocks/dashboard'
 import { formatBytes, getState, parseSize, subscribe, type Entry, type FileEntry } from '../mocks/files'
 
@@ -152,7 +154,7 @@ function apiView(d: DashboardApi | null, s: SystemApi | null): View {
 
 type DashboardProps = {
   user: User
-  onLogout: () => void
+  onLogout: () => Promise<void>
   onNavigate: (screen: Screen) => void
   onOpenUnprotected: () => void // Files filtered to Unprotected
   onUpload: () => void // top-bar upload icon: Files with the Upload dialog open
@@ -163,11 +165,31 @@ export function Dashboard({ user, onLogout, onNavigate, onOpenUnprotected, onUpl
   const { entries } = useSyncExternalStore(subscribe, getState)
   const [dashboardApi, setDashboardApi] = useState<DashboardApi | null>(null)
   const [systemApi, setSystemApi] = useState<SystemApi | null>(null)
+  const [dashboardSettled, setDashboardSettled] = useState(false)
+  const [systemSettled, setSystemSettled] = useState(false)
+  const [dashboardAttempt, setDashboardAttempt] = useState(0)
+  const [systemAttempt, setSystemAttempt] = useState(0)
   useEffect(() => {
     if (USE_MOCKS) return
-    getDashboard().then(setDashboardApi, () => {})
-    getSystem().then(setSystemApi, () => {})
-  }, [])
+    let active = true
+    getDashboard().then(
+      (data) => { if (active) { setDashboardApi(data); setDashboardSettled(true) } },
+      () => { if (active) setDashboardSettled(true) },
+    )
+    return () => { active = false }
+  }, [dashboardAttempt])
+  useEffect(() => {
+    if (USE_MOCKS) return
+    let active = true
+    getSystem().then(
+      (data) => { if (active) { setSystemApi(data); setSystemSettled(true) } },
+      () => { if (active) setSystemSettled(true) },
+    )
+    return () => { active = false }
+  }, [systemAttempt])
+  const dashboardLoading = !USE_MOCKS && !dashboardSettled
+  const dashboardFailed = !USE_MOCKS && dashboardSettled && !dashboardApi
+  const systemLoading = !USE_MOCKS && !systemSettled
   const view = USE_MOCKS ? mockView(entries) : apiView(dashboardApi, systemApi)
 
   function openUnprotected(e: MouseEvent) {
@@ -181,9 +203,18 @@ export function Dashboard({ user, onLogout, onNavigate, onOpenUnprotected, onUpl
         <span className="text-fyp-body text-primary">01</span>
         <h1 className="text-fyp-title text-primary">Dashboard</h1>
         <p className="text-fyp-secondary text-secondary">
-          {greeting(hour)}, {user.username}. {view.status}
+          {greeting(hour)}, {user.username}. {!dashboardLoading && !dashboardFailed && view.status}
         </p>
       </section>
+
+      {dashboardFailed && (
+        <section className={block}>
+          <RequestError message="Couldn’t load storage and protection data." onRetry={() => {
+            setDashboardSettled(false)
+            setDashboardAttempt((attempt) => attempt + 1)
+          }} />
+        </section>
+      )}
 
       {view.unprotectedSize && (
         <section className={block}>
@@ -202,39 +233,52 @@ export function Dashboard({ user, onLogout, onNavigate, onOpenUnprotected, onUpl
       <section className={`${block} ${twoColumns}`}>
         <div className={column}>
           <h2 className={label}>Protection</h2>
-          <p className="text-fyp-title text-primary">{view.protection}</p>
-          <p className="text-fyp-secondary text-secondary">{view.protectionSub}</p>
-          <p className="text-fyp-secondary text-secondary">{view.integrity}</p>
+          {dashboardLoading ? <LoadingStatus>Loading protection…</LoadingStatus> : <>
+            <p className="text-fyp-title text-primary">{view.protection}</p>
+            <p className="text-fyp-secondary text-secondary">{view.protectionSub}</p>
+            <p className="text-fyp-secondary text-secondary">{view.integrity}</p>
+          </>}
         </div>
         <div className={column}>
           <h2 className={label}>Storage savings</h2>
-          <p className="text-fyp-title text-primary">{view.savings}</p>
-          <p className="text-fyp-secondary text-secondary">{view.savingsSub}</p>
+          {dashboardLoading ? <LoadingStatus>Loading storage savings…</LoadingStatus> : <>
+            <p className="text-fyp-title text-primary">{view.savings}</p>
+            <p className="text-fyp-secondary text-secondary">{view.savingsSub}</p>
+          </>}
         </div>
       </section>
 
       <section className={`${block} ${twoColumns}`}>
-        <CapacityBar title="Primary storage" bar={view.primary} />
-        <CapacityBar title="Backup storage" bar={view.backup} />
+        <CapacityBar title="Primary storage" bar={view.primary} loading={dashboardLoading} />
+        <CapacityBar title="Backup storage" bar={view.backup} loading={dashboardLoading} />
       </section>
 
       <section className={`${block} ${twoColumns}`}>
         <div className={column}>
           <h2 className={label}>Compression</h2>
-          <DetailRow name="Original protected">{view.compression[0]}</DetailRow>
-          <DetailRow name="Physical backup">{view.compression[1]}</DetailRow>
-          <DetailRow name="Compression ratio">{view.compression[2]}</DetailRow>
-          <DetailRow name="Storage savings">{view.compression[3]}</DetailRow>
+          {dashboardLoading ? <LoadingStatus>Loading compression…</LoadingStatus> : <>
+            <DetailRow name="Original protected">{view.compression[0]}</DetailRow>
+            <DetailRow name="Physical backup">{view.compression[1]}</DetailRow>
+            <DetailRow name="Compression ratio">{view.compression[2]}</DetailRow>
+            <DetailRow name="Storage savings">{view.compression[3]}</DetailRow>
+          </>}
         </div>
         <div className={column}>
           <h2 className={label}>System</h2>
-          <DetailRow name="CPU">{view.system[0]}</DetailRow>
-          <DetailRow name="RAM">{view.system[1]}</DetailRow>
-          <DetailRow name="Uptime">{view.system[2]}</DetailRow>
+          {systemLoading ? <LoadingStatus>Loading system metrics…</LoadingStatus> : !USE_MOCKS && !systemApi ? (
+            <RequestError message="Couldn’t load CPU, RAM, or uptime." onRetry={() => {
+              setSystemSettled(false)
+              setSystemAttempt((attempt) => attempt + 1)
+            }} />
+          ) : <>
+            <DetailRow name="CPU">{view.system[0]}</DetailRow>
+            <DetailRow name="RAM">{view.system[1]}</DetailRow>
+            <DetailRow name="Uptime">{view.system[2]}</DetailRow>
+          </>}
         </div>
       </section>
 
-      <section className={`${block} flex flex-col gap-[5px]`}>
+      <section className="flex flex-col gap-[5px] py-[15px]">
         <div className="flex items-center justify-between gap-[10px]">
           <h2 className={label}>Unprotected files</h2>
           {/* Hidden only when the list is known to be empty. */}
@@ -244,7 +288,9 @@ export function Dashboard({ user, onLogout, onNavigate, onOpenUnprotected, onUpl
             </a>
           )}
         </div>
-        {view.unprotected === null ? (
+        {dashboardLoading ? (
+          <LoadingStatus>Loading unprotected files…</LoadingStatus>
+        ) : view.unprotected === null ? (
           <p className="text-fyp-secondary text-secondary">The list of unprotected files is not available yet.</p>
         ) : view.unprotected.length === 0 ? (
           <p className="text-fyp-secondary text-secondary">All files are protected. Nothing to fix.</p>
@@ -261,10 +307,11 @@ export function Dashboard({ user, onLogout, onNavigate, onOpenUnprotected, onUpl
   )
 }
 
-function CapacityBar({ title, bar }: { title: string; bar: Bar }) {
+function CapacityBar({ title, bar, loading }: { title: string; bar: Bar; loading: boolean }) {
   return (
     <div className={column}>
       <h2 className={label}>{title}</h2>
+      {loading ? <LoadingStatus>Loading capacity…</LoadingStatus> : <>
       <div className="flex justify-between gap-[10px] text-fyp-secondary text-primary">
         <span>{bar.capacity ? `${bar.used} / ${bar.capacity}` : bar.used}</span>
         {bar.percent !== null && (
@@ -276,6 +323,7 @@ function CapacityBar({ title, bar }: { title: string; bar: Bar }) {
       <div className="h-[10px] bg-secondary" aria-hidden="true">
         <div className={`h-full ${bar.full ? 'bg-symbol-1' : 'bg-primary'}`} style={{ width: `${bar.percent ?? 0}%` }} />
       </div>
+      </>}
     </div>
   )
 }
@@ -296,8 +344,8 @@ function TableRow({ cells, header = false }: { cells: string[]; header?: boolean
   return (
     <div
       role="row"
-      className={`grid grid-cols-[minmax(0,1fr)_65px] items-center gap-x-[16px] border-b border-border px-[11.5px] last:border-b-0 md:grid-cols-[1fr_50px_65px_250px] md:gap-x-[45px] ${
-        header ? 'py-[15px] text-fyp-secondary text-primary uppercase' : 'py-[8px] text-fyp-secondary text-secondary'
+      className={`grid grid-cols-[minmax(0,1fr)_65px] items-center gap-x-[16px] border-b border-border px-4 last:border-b-0 md:grid-cols-[minmax(0,1fr)_50px_65px_250px] md:gap-x-[45px] ${
+        header ? 'py-4 text-fyp-secondary text-primary uppercase' : 'py-3 text-fyp-secondary text-secondary'
       }`}
     >
       <span role={role} className={header ? undefined : 'truncate text-fyp-body text-primary'}>
