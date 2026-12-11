@@ -17,7 +17,13 @@ function App() {
     currentUser().then(setUser, () => setUser(null))
   }, [])
 
-  if (user === undefined) return null
+  if (user === undefined) {
+    return (
+      <main className="grid min-h-viewport place-items-center px-4">
+        <p role="status" className="text-fyp-secondary text-secondary">Checking your session…</p>
+      </main>
+    )
+  }
   if (!user) return <Login onLogin={setUser} />
 
   // ponytail: plain state instead of a router (Bertrand, 2026-10-15); add one if URLs per screen are needed.
@@ -31,10 +37,10 @@ function App() {
     setVisit((v) => v + 1)
     scrollTo(0, 0) // phones scroll the page
   }
-  function logout() {
-    endSession().catch(() => {}) // back to Login even if the request fails
+  async function logout() {
+    await endSession()
+    navigate('home')
     setUser(null)
-    setScreen('home')
   }
 
   if (screen === 'files')

@@ -79,7 +79,7 @@ export async function api<T>(path: string, { method = 'GET', json, body, raw }: 
   const isJson = response.headers.get('Content-Type')?.includes('application/json')
   const data = response.status !== 204 && isJson ? await response.json() : undefined
   if (!response.ok) {
-    if ((response.status === 401 || response.status === 403) && path !== '/api/login/') onSessionLost()
+    if ((response.status === 401 || response.status === 403) && path !== '/api/login/' && path !== '/api/logout/') onSessionLost()
     const error = new ApiError(response.status, errorMessage(data, response.status), data)
     const retry = Number(response.headers.get('Retry-After'))
     if (retry > 0) error.retryAfter = retry
@@ -111,7 +111,15 @@ async function me(): Promise<User> {
 }
 
 export async function logout() {
-  if (!USE_MOCKS) await api('/api/logout/', { method: 'POST' })
+  if (USE_MOCKS) return
+  try {
+    const response = await api<{ message?: string }>('/api/logout/', { method: 'POST' })
+    if (response?.message !== 'Logout successful') throw new Error('Unexpected logout response.')
+  } catch (error) {
+    // A rejected logout can mean either a missing session or a failed CSRF check.
+    const stillSignedIn = await currentUser().catch(() => undefined)
+    if (stillSignedIn !== null) throw error
+  }
 }
 
 // --- Files --------------------------------------------------------------------
