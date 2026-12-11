@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { NotFound } from './pages/NotFound'
 
 // Screens are designed at 1440 × 1024 and must fit the window without page
 // scrolling, so the UI is zoomed down on shorter or narrower windows (see
@@ -16,8 +17,11 @@ function fitZoom() {
 fitZoom()
 addEventListener('resize', fitZoom)
 
+const isHome = window.location.pathname === '/'
+if (!isHome) document.title = 'Page not found | Arca'
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {isHome ? <App /> : <NotFound />}
   </StrictMode>,
 )
