@@ -196,10 +196,9 @@ backend.
 
 `DELETE` answers `204` with `Content-Type: text/html` and an empty body.
 A second restore of the same file answers `400 {"errors": ["This file has
-already been recovered once."]}`. Restore works whether or not the file had a
-backup copy (it uses the deleted-file storage), but the Delete pop-up says a
-file without a backup copy cannot be restored, so the frontend offers Restore
-only for files with one. Confirm with the team which is right.
+already been recovered once."]}`. The Delete dialog offers Restore after a
+successful delete, including for files without a verified backup. Django
+restores from retained deleted-file storage and checks eligibility.
 
 Upload `201` or replacement `200` with a non-null `warning` means the file was
 saved but its backup could not be verified. Show the warning, refresh, and do

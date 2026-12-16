@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { currentUser, logout as endSession, setSessionLostHandler, type User } from './api'
+import { currentUser, getSessionGeneration, logout as endSession, resetUploadSession, setSessionLostHandler, type User } from './api'
 import type { Screen } from './components/Shell'
 import { Dashboard } from './pages/Dashboard'
 import { Files } from './pages/Files'
@@ -12,8 +12,16 @@ function App() {
   const [uploadOnOpen, setUploadOnOpen] = useState(false) // Files opens with the Upload dialog
   const [visit, setVisit] = useState(0) // a new value remounts the screen in its default state
 
+  function clearSession() {
+    resetUploadSession()
+    setScreen('home')
+    setUnprotectedOnly(false)
+    setUploadOnOpen(false)
+    setUser(null)
+  }
+
   useEffect(() => {
-    setSessionLostHandler(() => setUser(null))
+    setSessionLostHandler(clearSession)
     currentUser().then(setUser, () => setUser(null))
   }, [])
 
@@ -38,9 +46,9 @@ function App() {
     scrollTo(0, 0) // phones scroll the page
   }
   async function logout() {
+    const generation = getSessionGeneration()
     await endSession()
-    navigate('home')
-    setUser(null)
+    if (generation === getSessionGeneration()) clearSession()
   }
 
   if (screen === 'files')

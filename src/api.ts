@@ -9,6 +9,7 @@ import {
   getState,
   nextUploadId,
   queuedWith,
+  resetUploadState,
   setNoSpace,
   setUploads,
   type FileEntry,
@@ -41,13 +42,20 @@ export function setSessionLostHandler(handler: () => void) {
   onSessionLost = handler
 }
 
+let sessionGeneration = 0
+export const getSessionGeneration = () => sessionGeneration
+
+function reportSessionLost(generation: number) {
+  if (generation === sessionGeneration) onSessionLost()
+}
+
 function cookie(name: string) {
   return document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`))?.[1]
 }
 
 // The first token: GET /api/csrf/ sets the csrftoken cookie (no session).
-async function csrfToken() {
-  if (!cookie('csrftoken')) await fetch('/api/csrf/', { credentials: 'same-origin' })
+async function csrfToken(signal?: AbortSignal) {
+  if (!cookie('csrftoken')) await fetch('/api/csrf/', { credentials: 'same-origin', signal })
   return cookie('csrftoken') ?? ''
 }
 
@@ -68,6 +76,7 @@ type Options = { method?: string; json?: unknown; body?: BodyInit; raw?: boolean
 // Returns the parsed JSON body, or undefined for 204 and non-JSON answers.
 // raw: returns the Response itself when it is OK (downloads).
 export async function api<T>(path: string, { method = 'GET', json, body, raw }: Options = {}): Promise<T> {
+  const generation = sessionGeneration
   const headers: Record<string, string> = {}
   if (method !== 'GET') headers['X-CSRFToken'] = await csrfToken() // read every time: login rotates it
   if (json !== undefined) {
@@ -79,7 +88,7 @@ export async function api<T>(path: string, { method = 'GET', json, body, raw }: 
   const isJson = response.headers.get('Content-Type')?.includes('application/json')
   const data = response.status !== 204 && isJson ? await response.json() : undefined
   if (!response.ok) {
-    if ((response.status === 401 || response.status === 403) && path !== '/api/login/' && path !== '/api/logout/') onSessionLost()
+    if ((response.status === 401 || response.status === 403) && path !== '/api/login/' && path !== '/api/logout/') reportSessionLost(generation)
     const error = new ApiError(response.status, errorMessage(data, response.status), data)
     const retry = Number(response.headers.get('Retry-After'))
     if (retry > 0) error.retryAfter = retry
@@ -112,10 +121,12 @@ async function me(): Promise<User> {
 
 export async function logout() {
   if (USE_MOCKS) return
+  const generation = sessionGeneration
   try {
     const response = await api<{ message?: string }>('/api/logout/', { method: 'POST' })
     if (response?.message !== 'Logout successful') throw new Error('Unexpected logout response.')
   } catch (error) {
+    if (generation !== sessionGeneration) return
     // A rejected logout can mean either a missing session or a failed CSRF check.
     const stillSignedIn = await currentUser().catch(() => undefined)
     if (stillSignedIn !== null) throw error
@@ -428,7 +439,7 @@ export async function restoreFolder(id: number) {
 
 type Job = { upload: Upload; file: File; folderId: number | null; replaceId?: number; keepBoth: boolean }
 let queue: Job[] = []
-let current: XMLHttpRequest | null = null
+let activeUpload: AbortController | null = null
 
 function patchUpload(id: number, change: Partial<Upload>) {
   setUploads(getState().uploads.map((u) => (u.id === id ? { ...u, ...change } : u)))
@@ -436,20 +447,26 @@ function patchUpload(id: number, change: Partial<Upload>) {
 
 // New file: POST /api/files/ (multipart file, folder_id, conflict_action=keep_both).
 // Replace: PUT /api/files/{id}/content/ (a new version of that file).
-async function sendFile(job: Job, onProgress: (percent: number) => void) {
-  const token = await csrfToken()
+async function sendFile(job: Job, signal: AbortSignal, onProgress: (percent: number) => void) {
+  const token = await csrfToken(signal)
+  signal.throwIfAborted()
   return new Promise<{ warning: string | null }>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    current = xhr
     xhr.open(job.replaceId ? 'PUT' : 'POST', job.replaceId ? `/api/files/${job.replaceId}/content/` : '/api/files/')
     xhr.setRequestHeader('X-CSRFToken', token)
+    const abort = () => xhr.abort()
+    signal.addEventListener('abort', abort, { once: true })
+    xhr.onloadend = () => signal.removeEventListener('abort', abort)
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100))
     xhr.onload = () => {
-      const isJson = xhr.getResponseHeader('Content-Type')?.includes('application/json')
-      const data = isJson ? JSON.parse(xhr.responseText) : undefined
-      if (xhr.status >= 200 && xhr.status < 300) return resolve({ warning: data?.warning ?? null })
-      if (xhr.status === 401 || xhr.status === 403) onSessionLost()
-      reject(new ApiError(xhr.status, errorMessage(data, xhr.status), data))
+      try {
+        const isJson = xhr.getResponseHeader('Content-Type')?.includes('application/json')
+        const data = isJson ? JSON.parse(xhr.responseText) : undefined
+        if (xhr.status >= 200 && xhr.status < 300) return resolve({ warning: data?.warning ?? null })
+        reject(new ApiError(xhr.status, errorMessage(data, xhr.status), data))
+      } catch (error) {
+        reject(error)
+      }
     }
     xhr.onerror = () => reject(new TypeError('Cannot reach the server.'))
     xhr.onabort = () => reject(new DOMException('Upload cancelled.', 'AbortError'))
@@ -484,24 +501,35 @@ async function runQueue() {
   while (queue.length) {
     const job = queue[0]
     const id = job.upload.id
+    const generation = sessionGeneration
+    const controller = new AbortController()
+    activeUpload = controller
     patchUpload(id, { status: 'uploading' })
     try {
-      const { warning } = await sendFile(job, (progress) => patchUpload(id, { progress }))
+      const { warning } = await sendFile(job, controller.signal, (progress) => {
+        if (queue[0] === job) patchUpload(id, { progress })
+      })
+      if (queue[0] !== job) continue
       // Saved, but the backup copy could not be verified: show it, never retry.
       // (The backend's text says "redundant", which the UI never shows.)
       patchUpload(id, { status: 'uploaded', progress: 100, note: warning ? 'Saved · backup not verified' : undefined })
       changed()
     } catch (error) {
       if (queue[0] !== job) continue // cancelled: the row is already gone
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        reportSessionLost(generation)
+        if (queue[0] !== job) continue
+      }
       const noSpace = isNoSpace(error)
       patchUpload(id, { status: 'failed', note: noSpace ? 'Not enough space' : error instanceof Error ? error.message : 'Upload failed' })
-      const lost = error instanceof ApiError && (error.status === 401 || error.status === 403)
-      if (noSpace || lost) {
+      if (noSpace) {
         // Stop: the rest would fail the same way.
         for (const rest of queue.slice(1)) patchUpload(rest.upload.id, { status: 'failed', note: 'Not uploaded' })
-        if (noSpace) setNoSpace(queue.reduce((sum, j) => sum + j.file.size, 0))
+        setNoSpace(queue.reduce((sum, j) => sum + j.file.size, 0))
         queue = []
       }
+    } finally {
+      activeUpload = null
     }
     if (queue[0] === job) queue.shift()
   }
@@ -513,6 +541,13 @@ async function runQueue() {
 // is still open (docs/api.md, gap 1).
 export function cancelApiUpload() {
   queue = []
-  current?.abort()
+  activeUpload?.abort()
   setUploads(getState().uploads.filter(finished))
+}
+
+export function resetUploadSession() {
+  sessionGeneration++
+  queue = []
+  activeUpload?.abort()
+  resetUploadState()
 }

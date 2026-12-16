@@ -351,6 +351,12 @@ export function clearUploads() {
   set({ uploads: [] })
 }
 
+export function resetUploadState() {
+  clearInterval(timer)
+  uploadTarget.clear()
+  set({ uploads: [], noSpace: null })
+}
+
 // For the API upload queue (src/api.ts), which shows its progress in the same
 // dialog and tray as the mock queue.
 export function setUploads(uploads: Upload[]) {

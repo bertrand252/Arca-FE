@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react'
 import { LoadingStatus } from '../components/LoadingStatus'
-import { cancelApiUpload, getQuota, listFolder, startApiUpload, USE_MOCKS, type Breadcrumb } from '../api'
+import { cancelApiUpload, getQuota, getSessionGeneration, listFolder, startApiUpload, USE_MOCKS, type Breadcrumb } from '../api'
 import { button, Dialog, DialogFooter } from '../components/Dialog'
 import { Icon, type IconName } from '../components/icons'
 import {
@@ -276,43 +276,42 @@ export function MoveDialog({ entry, onMove, ...common }: Common & { entry: Entry
 }
 
 // --- Delete (179:899) --------------------------------------------------------
-// Deleting keeps the backup copy, and a file can be restored only once; after
-// that restore its backup copy is removed (Bertrand, 2026-10-08 and
-// 2026-10-15). A file with no backup copy cannot be restored at all.
-// A folder is restored with everything inside, and that uses up the one
-// restore of each file in it (backend rule, 2026-11-12).
-const folderRestoreNote = 'Restoring the folder uses up the one restore of every file inside it.'
-
-// API (`onDelete`, `onRestore`): after the delete the same pop-up offers the
-// one restore (POST /api/files/{id}/restore/). There is no list of deleted
-// files yet (docs/api.md, gap 4), so this is the only place to restore.
+// This dialog is the only place to restore a deleted item. Django checks eligibility.
 export function DeleteDialog({
   entry,
   onDelete,
   onRestore,
   ...common
 }: Common & { entry: Entry; onDelete?: () => Promise<void>; onRestore?: () => Promise<void> }) {
-  const noBackup = entry.kind === 'file' && entry.protection === 'no-copy'
   const thing = entry.kind === 'folder' ? 'folder' : 'file'
+  const restoreLimit = entry.kind === 'folder'
+    ? 'You can restore the folder only if none of its deleted files has used its one restore.'
+    : 'You can restore a file once, provided its original name and location are still available.'
   const { busy, error, run } = useAction()
   const [deleted, setDeleted] = useState(false)
+  const closeConfirmation = useRef<HTMLButtonElement>(null)
 
-  if (deleted)
+  useEffect(() => {
+    if (deleted) closeConfirmation.current?.focus()
+  }, [deleted])
+
+  if (deleted && onRestore)
     return (
       <Dialog title={`${thing === 'file' ? 'File' : 'Folder'} deleted`} width="w-[440px]" {...common}>
         <div className="flex flex-col gap-[10px]">
-          <p className="text-fyp-body text-primary">“{entry.name}” was deleted.</p>
+          <p className="text-fyp-body break-words text-primary">“{entry.name}” was deleted.</p>
           <div className="flex flex-col gap-[5px] border-l-[6px] border-symbol-1 bg-selected py-[8px] pr-[10px] pl-[16px] text-primary">
-            <p className="text-fyp-body">You can restore this {thing} only once.</p>
-            <p className="text-fyp-secondary">It goes back to {where(entry.path)} with the same name.</p>
-            {entry.kind === 'folder' && <p className="text-fyp-secondary">{folderRestoreNote}</p>}
+            <p className="text-fyp-body break-words">Restore puts it back in {entry.path.length ? where(entry.path) : 'Home'} with the same name.</p>
+            <p className="text-fyp-secondary">Restore it here before closing this dialog.</p>
           </div>
         </div>
-        <DialogFooter note={error && errorNote(error)}>
-          <button type="button" data-autofocus className={button.secondary} onClick={common.onClose}>
+        {error && <p className="break-words text-fyp-secondary">{errorNote(error)}</p>}
+        <span role="status" className="sr-only">{busy ? 'Restoring…' : ''}</span>
+        <DialogFooter>
+          <button type="button" ref={closeConfirmation} className={button.secondary} onClick={common.onClose}>
             Close
           </button>
-          <button type="button" className={button.primary} disabled={busy} onClick={() => run(onRestore!, common.onClose)}>
+          <button type="button" className={button.primary} disabled={busy} onClick={() => run(onRestore, common.onClose)}>
             {busy ? 'Restoring…' : 'Restore'}
           </button>
         </DialogFooter>
@@ -322,25 +321,17 @@ export function DeleteDialog({
   return (
     <Dialog title={`Delete ${thing}`} width="w-[440px]" {...common}>
       <div className="flex flex-col gap-[10px]">
-        <p className="text-fyp-body text-primary">Delete “{entry.name}”?</p>
-        <div className="flex flex-col gap-[5px] border-l-[6px] border-symbol-1 bg-selected py-[8px] pr-[10px] pl-[16px] text-primary">
-          {noBackup ? (
-            <>
-              <p className="text-fyp-body">This file has no backup copy.</p>
-              <p className="text-fyp-secondary">It cannot be restored after you delete it.</p>
-            </>
-          ) : (
-            <>
-              <p className="text-fyp-body">You can restore this {thing} only once.</p>
-              <p className="text-fyp-secondary">
-                Its backup copy is kept until you restore it. After that, the copy is removed from backup storage.
-              </p>
-              {entry.kind === 'folder' && <p className="text-fyp-secondary">{folderRestoreNote}</p>}
-            </>
-          )}
-        </div>
+        <p className="text-fyp-body break-words text-primary">Delete “{entry.name}”?</p>
+        {onRestore && (
+          <div className="flex flex-col gap-[5px] border-l-[6px] border-symbol-1 bg-selected py-[8px] pr-[10px] pl-[16px] text-primary">
+            <p className="text-fyp-body">Restore is available from the delete confirmation.</p>
+            <p className="text-fyp-secondary">{restoreLimit}</p>
+          </div>
+        )}
       </div>
-      <DialogFooter note={error && errorNote(error)}>
+      {error && <p className="break-words text-fyp-secondary">{errorNote(error)}</p>}
+      <span role="status" className="sr-only">{busy ? 'Deleting…' : ''}</span>
+      <DialogFooter>
         <button type="button" className={button.secondary} onClick={common.onClose}>
           Cancel
         </button>
@@ -350,8 +341,7 @@ export function DeleteDialog({
           disabled={busy}
           onClick={() =>
             onDelete
-              ? // The restore step is skipped for a file without a backup copy, as the text above says.
-                run(onDelete, () => (onRestore && !noBackup ? setDeleted(true) : common.onClose()))
+              ? run(onDelete, () => (onRestore ? setDeleted(true) : common.onClose()))
               : run(() => deleteEntry(entry), common.onClose)
           }
         >
@@ -546,6 +536,7 @@ export function UploadDialog({
 }) {
   const { entries } = useSyncExternalStore(subscribe, getState)
   const api = folderId !== undefined
+  const [sessionGeneration] = useState(getSessionGeneration)
   const [files, setFiles] = useState<File[]>([])
   const [step, setStep] = useState<Step>({ kind: 'pick' })
   const [replace, setReplace] = useState<string[]>([])
@@ -565,6 +556,7 @@ export function UploadDialog({
   }
 
   function begin(replaceNames: string[]) {
+    if (sessionGeneration !== getSessionGeneration()) return
     if (api)
       startApiUpload(
         files.map((file) => {
@@ -819,7 +811,9 @@ export function UploadTray() {
             ))}
           </ul>
         ) : (
-          <p className="text-fyp-secondary text-secondary">Backup verification is in progress.</p>
+          <p className="text-fyp-secondary text-secondary">
+            {USE_MOCKS ? 'Backup verification is in progress.' : 'Backup verification complete.'}
+          </p>
         )}
       </section>
     )
