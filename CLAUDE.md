@@ -2,92 +2,214 @@
 
 # Arca Frontend (arca-fe)
 
-Repo ini berisi frontend Arca dan menjadi workspace desain Figma-nya.
-docs/backend-AGENTS.md adalah salinan dokumen tim backend. Pakai HANYA sebagai
-konteks produk: fitur, istilah, data, dan aturan yang harus tercermin di UI.
-Bagian tentang server, SSH, Linux permission, disk, dan repo arca-be TIDAK berlaku
-di sini.
+This repo holds the Arca frontend and serves as its Figma design workspace.
+docs/backend-AGENTS.md is a copy of the backend team's document. Use it ONLY as
+product context: features, terminology, data, and rules that must be reflected in
+the UI. The sections about the server, SSH, Linux permissions, disks, and the
+arca-be repo do NOT apply here.
 
-## Batas kerja
+## Language
 
-- Repo ini khusus frontend. Jangan menyentuh server Arca, SSH, Tailscale,
-  atau repo arca-be.
-- Jangan membuat atau mengubah kode backend.
-- Jangan menyimpan secret, token, atau kredensial di repo.
+- Chat with the user in Indonesian.
+- Everything in the repo is in English: code, comments, UI text, docs, commit
+  messages, PR descriptions.
+
+## Scope
+
+- This repo is frontend only. Do not touch the Arca server, SSH, Tailscale,
+  or the arca-be repo.
+- Do not create or change backend code.
+- Do not store secrets, tokens, or credentials in the repo.
 
 ## Git
 
-- Jangan commit langsung ke main.
-- Pakai feature branch: feature/login, feature/dashboard, feature/file-browser, dst.
-- Sebelum mengubah kode: cek branch aktif dan git status.
-- Jangan pernah menjalankan git reset --hard, git clean -fd, atau git push --force
-  tanpa persetujuan eksplisit.
+- Two main branches: develop (daily work) and main (stable version).
+- Never commit directly to main. main is only updated through a Pull Request
+  from develop, once a screen or feature is finished and working.
+- All work is committed to develop. Before changing code, check that the active
+  branch is develop and check git status.
+- Small commits with clear messages, format: feat(screen-name): description.
+- For large experiments that may not be kept, suggest a temporary branch off
+  develop.
+- Never run git reset --hard, git clean -fd, or git push --force without
+  explicit approval.
 
 ## Stack
 
-Belum diputuskan. Jangan scaffold framework apa pun sebelum stack ditetapkan
-di bagian ini.
+React + TypeScript + Tailwind CSS, built with Vite (team decision, Team Task
+Assignment in Notion). Backend: Django + MySQL.
+
+- Design tokens (colors and fonts from the FYP styles) live in one place: the
+  @theme block in src/index.css. Components use token classes (bg-primary, etc.),
+  never raw hex values.
+- Do not add new dependencies without a clear reason.
 
 ## API
 
-Kontrak API dari tim backend belum ada. Kalau nanti tersedia, simpan di docs/api.md.
-Sampai saat itu, pakai data dummy dan simpan di satu tempat (misalnya src/mocks/),
-supaya mudah diganti dengan API asli.
+There is no API contract from the backend team yet. When one exists, store it in
+docs/api.md. Until then, use dummy data kept in one place (src/mocks/) so it is
+easy to swap for the real API.
 
-## Desain Figma
+## Figma design
 
-- File: "Arca NAS" — [PASTE LINK FIGMA DI SINI]
-- Desainer utama: [NAMA TEMAN]. Screen tambahan dibuat di page WIP masing-masing,
-  misalnya "Bertrand – WIP".
-- Koneksi ke Figma lewat Figma Console MCP (southleft/figma-console-mcp), karena
-  plan Figma gratis hanya dapat 6 tool call per bulan di Figma MCP resmi.
-  Plugin bridge harus berjalan di Figma desktop pada file yang sedang terbuka.
-- Isi file saat ini: References, Font Guideline, Login Page, Website (frame utama),
-  dan Website (Cancelled). Abaikan "Website (Cancelled)".
-- Banyak elemen masih berupa Group, belum jadi komponen.
+- File: "Arca NAS" — [PASTE FIGMA LINK HERE]
+- Lead designer: [TEAMMATE NAME]. Additional screens are made on each person's
+  own WIP page, e.g. "Bertrand - WIP".
+- Figma is accessed through Figma Console MCP (southleft/figma-console-mcp),
+  because the free Figma plan only gets 6 tool calls per month on the official
+  Figma MCP. The Desktop Bridge plugin must be running in Figma Desktop on the
+  open file.
+- Current file contents: References, Font Guideline, Login Page, Website (main
+  frame), and Website (Cancelled). Ignore "Website (Cancelled)".
+- Many elements are still Groups, not components yet.
 
-### Aturan desain (wajib)
+### Design rules (mandatory)
 
-1. Hanya buat/ubah elemen di page WIP milik user yang sedang bekerja.
-   Jangan sentuh page lain.
-2. Ikuti gaya frame "Website": layout, spacing, tipografi, warna.
-3. Setiap blok konten pakai komponen Card. Kalau belum ada, tanyakan dulu.
-   Jangan membuatnya sendiri.
-4. Pakai text styles dan color styles "FYP". Jangan bikin style baru.
-   Warna yang terlihat: #FFBC00, #C53D2F, #A9A9A4, #666666, #111111, #E5E1D8.
-   Verifikasi dari styles FYP, jangan asumsikan.
-5. Pakai auto layout.
-6. Sebelum menggambar, jelaskan rencana layout dan tunggu persetujuan.
-7. Kerjakan satu screen sampai selesai sebelum pindah.
+1. Only create/change elements on the WIP page of the user who is working.
+   Do not touch other pages.
+2. Follow the style of the "Website" frame: layout, spacing, typography, colors.
+3. Every content block uses the Card component. If it does not exist, ask first.
+   Do not create it yourself.
+4. Use the "FYP" text styles and color styles. Do not create new styles.
+   Visible colors: #FFBC00, #C53D2F, #A9A9A4, #666666, #111111, #E5E1D8.
+   Verify them against the FYP styles; do not assume.
+5. Use auto layout.
+6. Before drawing, explain the layout plan and wait for approval.
+7. Finish one screen before moving to the next.
+8. Match the lead designer's frames exactly, in Figma and in code: font family,
+   font size, font weight, letter spacing, colors, spacing, sizes, icons, logo.
+   Do not approximate or "improve". Read the values from the Figma file; for
+   Space Grotesk the real weight is the style's wght axis value (see
+   src/index.css), not the style name. If something has no example yet, ask.
 
-Saat mengimplementasikan ke kode, ambil warna dan font dari styles FYP dan jadikan
-design token di satu tempat. Jangan hard-code hex di banyak file.
+When implementing in code, take colors and fonts from the FYP styles and turn them
+into design tokens in one place. Do not hard-code hex values across files.
 
-## Screen yang dibutuhkan
+### Logo, favicon, and icons
 
-1. Login (akun aplikasi, bukan akun Linux)
-2. Dashboard: protection %, compression ratio, storage savings, kapasitas
-   primary vs redundant storage
-3. File browser: upload, download, rename, delete, folder
-4. Detail file: protected/unprotected, status kompresi, rasio kompresi,
-   status verifikasi checksum
-5. Daftar unprotected data (wajib, lihat backend-AGENTS.md bagian 16)
-6. Recovery: restore per file dari redundant storage
-7. Admin: kelola user dan quota
+- The Arca logo is the padlock "A" followed by "rca". In code it is
+  `src/components/ArcaLogo.tsx`, an exact SVG export of the "Logo" node in the
+  Figma Login Page (node 69:17, 245.1 × 65.34). It uses `currentColor`. Do not
+  redraw or trace it.
+- The browser tab icon is `public/favicon.svg`: only the padlock part of that
+  same path (x 0–67.1). It is #111111 (FYP/Primary), and #E5E1D8
+  (FYP/Background) on dark browser themes. It replaces the default Vite icon.
+- Sidebar and top-bar icons are exact SVG exports from Seann's Main Page
+  (frame 54:133) in `src/components/icons.tsx`, used as `<Icon name="home" />`.
+- Any new logo or icon must be exported from Figma the same way, never drawn
+  by hand or taken from an icon library, unless the designer has none and
+  agrees.
 
-Cek frame "Website" sebelum mengusulkan screen baru, supaya tidak dobel.
-Ide screen yang belum digambar ada di docs/design-ideas.md.
+## Required screens
 
-## Aturan label UI
+1. Login (application account, not a Linux account). Spec: docs/login-spec.md
+   (Figma frame 69:3; the uppercase-label version was deleted).
+2. Dashboard: protection %, compression ratio, storage savings, primary vs
+   backup storage capacity. Spec: docs/dashboard-spec.md (Figma page
+   "Bertrand - WIP", frames 99:2 / 99:269 / 102:1502).
+3. File browser: upload, download, rename, delete, folders. Recent and
+   Favorites live here too. Seann owns the Files screen. Bertrand approved
+   starting the code on 2026-10-15 from the frames on "Bertrand - WIP", before
+   Seann's final approval; expect updates and re-check Figma before each part.
+   Version history is a sub-page of Files, "FILES / VERSIONS", opened from
+   "View Versions" in the file row menu (Versions merged into Files, Seann,
+   2026-10-29; Main Page frames 328:3, 331:249, 330:51, 331:444, 331:645).
+4. File detail: protected/unprotected, compression status, compression ratio,
+   checksum verification status
+5. Unprotected data list (mandatory, see backend-AGENTS.md section 16)
+6. Recovery: per-file restore from redundant storage
+7. ~~Admin: manage users and quotas~~ Dropped (team decision, 2026-10-08):
+   every user gets the same quota, handled outside the app. Do not build a
+   quota or user-management UI.
 
-- Pakai: Protected, Unprotected, Redundant copy, Storage savings, Compression ratio.
-- Jangan pernah tulis "RAID" atau "Mirror" di UI.
-- Protection % dihitung dari ukuran file asli, bukan ukuran hasil kompresi.
-  Tampilkan keduanya terpisah.
-- Jangan tampilkan file sebagai Protected kalau belum terverifikasi.
+The sidebar has only two items, in one group with no separator line between
+them: 01 Home (the Dashboard) and 02 Files (team decisions, 2026-10-07 and
+2026-10-08; Versions merged into Files, Seann, 2026-10-29). There is no
+Settings screen; the team are the
+admins and reset things in the database directly.
 
-## Pertanyaan terbuka
+Check the "Website" frame before proposing a new screen, to avoid duplicates.
+Screen ideas that are not drawn yet live in docs/design-ideas.md.
 
-Apakah menghapus file juga menghapus redundant copy-nya? Ini menentukan apakah
-screen Recovery menampilkan "file terhapus" atau "file rusak/hilang di primary".
-Jangan asumsikan. Tanyakan dulu sebelum mendesain atau membuat screen Recovery.
+## Building the Dashboard
+
+The Dashboard is the next screen to build in code. Follow docs/dashboard-spec.md
+exactly (sizes, gaps, styles, texts); it was read from the Figma frames on the
+"Bertrand - WIP" page. Key points:
+
+- Layout is the 1440 × 1024 desktop frame: sidebar 260 wide, top bar 83 high,
+  content column 1110 wide (padding 25 / 35). No search box on the Dashboard.
+  A footer 62 high sits at the very bottom of the page and is not sticky:
+  "ARCA / PRIVATE DIGITAL ARCHIVE" on the left, the system status on the
+  right (Seann, 2026-10-15; this replaces the 2026-10-08 decision to put the
+  status in the sidebar).
+- From 1024 wide up, Dashboard and Files fill exactly one window with no page
+  scrolling (Bertrand, 2026-10-15): Shell's `fit` prop. On windows shorter
+  than 1024 or narrower than 1440 the whole UI is scaled with CSS `zoom` =
+  min(height / 1024, width / 1440) (src/main.tsx sets `--ui-zoom`). Use
+  `h-viewport` / `min-h-viewport` instead of `h-screen` / `min-h-screen`.
+- Below 1024 wide (phones, portrait tablets) there are no Figma frames;
+  Bertrand approved our layout on 2026-10-29: no zoom, the page scrolls, the
+  sidebar opens as a drawer from a burger in the top bar (the burger icon is
+  not from Figma yet), the top bar sticks to the top (burger, logo, upload, user;
+  search on its own row), the Details panel covers the screen, Dashboard
+  columns stack, and the Files list shows size and date under the name below
+  768. Breakpoints: `md` 768, `lg` 1024. Change it only with approval, or
+  when the designers draw mobile frames. Details in docs/files-spec.md.
+- The shell (Sidebar, TopBar, account menu) lives in src/components/Shell.tsx,
+  because Files reuses it. The page is src/pages/Dashboard.tsx.
+- Sidebar: 01 HOME (active on the Dashboard), 02 FILES, one group.
+  Active item: FYP/Selected background with a 6px FYP/Primary bar on the left.
+- Content blocks top to bottom: Title with greeting, warning banner (only when
+  protection < 100%), Overview (Protection, Storage savings), Capacity (Primary
+  and Backup storage bars), Details (Compression, System), Unprotected files.
+- Put the dummy data in src/mocks/dashboard.ts with both states from the spec
+  (State A: all protected; State B: backup storage full). The unprotected
+  files and protected bytes are counted from the Files mock (src/mocks/files.ts)
+  so both screens agree (Bertrand, 2026-10-29; State B is now about 86 GB, not
+  the frame's 170 GB). Compute protection %, unprotected size, bar widths, and
+  whether the banner shows from that data; do not hard-code them in the page.
+- Greeting by local time: 05:00–11:59 "Good morning", 12:00–16:59 "Good
+  afternoon", 17:00–04:59 "Good evening", then the user name and the status
+  ("All files are protected." or "<size> needs attention.").
+- Account menu: clicking the user name opens it; "Log out" returns to Login.
+- Links "View unprotected data →" and "View all in Files →" go to Files
+  filtered to Unprotected. Files is not built yet (Seann's screen), so keep
+  them as links without a working target for now.
+- Text uses the `text-fyp-*` utilities and token colors only. The shell has a
+  few raw values copied exactly from Seann's Main Page (sidebar tagline IBM
+  Plex Mono Regular 11px FYP/Primary, footer text Space Grotesk 12px weight
+  400, nav labels #000000, status dot #4E9B66). Add these as named tokens in
+  src/index.css, like the Login tokens, not as hex values in components.
+- Icons: `<Icon name="home|files|search|upload|caret|logout" />`, from Seann's
+  icon library (Main Page frame "SVG", 335:1344). The top bar has the upload
+  icon again (Seann's frames, 2026-10-29), no bell. Files follows Seann's
+  Main Page frames since 2026-10-29 (docs/files-spec.md, "Phase 3"); the
+  sidebar logo is `ArcaSidebarLogo` (152 × 37), its own Figma export, not
+  `ArcaLogo` scaled.
+- Figma strokes in the Dashboard frames are "included in layout", so they add
+  size like CSS borders. The FYP text utilities set Figma's line heights
+  (Body 20, Secondary 18, Title 41, System_Data 21) because Chrome's
+  `normal` rounds differently.
+
+## UI label rules
+
+- Use: Protected, Unprotected, Backup copy, Backup storage, Storage savings,
+  Compression ratio.
+- The UI says "Backup" where the backend docs say "redundant" (team decision,
+  2026-10-07). Never show "Redundant" in the UI.
+- Never write "RAID" or "Mirror" in the UI.
+- Protection % is calculated from original file size, not compressed size.
+  Show both separately.
+- Never show a file as Protected unless it has been verified.
+
+## Decisions that shape the UI
+
+- Deleting a file does NOT delete its backup copy (Bertrand, 2026-10-08:
+  "otherwise what is the backup for"). The Delete pop-up says the backup copy
+  is kept, and the Recovery screen can restore deleted files. Confirm with the
+  backend team that the API keeps backup copies on delete.
+- A deleted file can be restored only ONCE (Bertrand, 2026-10-08). Every place
+  that offers a restore (Delete pop-up, Recovery screen, Restore pop-up) must
+  say this clearly and prominently: "You can restore this file only once."
+  Confirm the exact rule with the backend team.

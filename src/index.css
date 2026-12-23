@@ -1,0 +1,272 @@
+@import "tailwindcss";
+
+/* Design tokens: the only place colors and fonts are defined.
+   Values mirror the "FYP" color and text styles in the Figma file "Arca NAS". */
+@theme {
+  --color-background: light-dark(#e5e1d8, #24221f); /* FYP/Background */
+  --color-primary: light-dark(#111111, #f2eadb); /* FYP/Primary */
+  --color-secondary: light-dark(#585650, #bcb1a1); /* FYP/Secondary */
+  --color-border: light-dark(#a9a9a4, #756d62); /* FYP/Border */
+  --color-symbol-1: light-dark(#a02c21, #ff9a86); /* FYP/Symbol_1 */
+  --color-symbol-2: light-dark(#ffbc00, #ffc65c); /* FYP/Symbol_2 */
+  --color-selected: light-dark(#d2cec7, #39342d); /* FYP/Selected */
+
+  /* Raw color in the Figma Login Page (227:188) that is not an FYP style. */
+  --color-login-ink: light-dark(#000000, #f2eadb); /* USERNAME/PASSWORD labels and logo tagline */
+
+  /* Raw colors in the app shell, copied from Seann's Main Page (54:133). */
+  --color-shell-ink: light-dark(#000000, #f2eadb); /* sidebar nav labels */
+  --color-status-online: light-dark(#3d8053, #78c792); /* footer status dot, Protected dot in Files */
+
+  /* Raw colors of the Files Back / Forward / Refresh buttons (199:132). */
+  --color-nav-line: light-dark(#827c72, #8a8072); /* button square */
+  --color-nav-ink: light-dark(#242424, #e0d5c4); /* arrow stroke */
+
+  /* Raw values in Seann's FILES / VERSIONS and Sort frames (Main Page, 2026-10-29). */
+  --color-badge-ink: light-dark(#ffffff, #24221f); /* "CURRENT" badge text (328:3) */
+  --color-scrim: #111111;
+  --color-preview-ink: #f2eadb;
+  --color-preview-accent: #ff9a86;
+  --color-focus-ring: light-dark(#a02c21, #ffc65c);
+  --shadow-menu: 4px 4px 4px rgb(0 0 0 / 0.25); /* row "⋮" and Sort menus (331:376, 280:3363) */
+
+  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+/* FYP text styles. Line height is "auto" in Figma. Where a pixel value is set,
+   it is the height Figma gives that text (Chrome's "normal" rounds differently,
+   e.g. 21 instead of 20 for Body, which made the Dashboard drift); the others
+   stay "normal" until they are checked against a frame.
+   Space Grotesk is a variable font in Figma: the real weight is the style's
+   "wght" axis value, not its style name (e.g. FYP/Body is named "Bold" but
+   uses wght 400). The weights below are the wght values, matching the
+   Font_Guideline_v2 frame. */
+@utility text-fyp-title {
+  font-family: var(--font-sans);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 41px;
+  text-transform: uppercase;
+}
+@utility text-fyp-header {
+  font-family: var(--font-sans);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 31px;
+  text-transform: uppercase;
+}
+@utility text-fyp-body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 20px;
+}
+@utility text-fyp-secondary {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 18px;
+}
+@utility text-fyp-button {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 19px;
+  letter-spacing: 0.5px;
+  text-transform: capitalize;
+}
+@utility text-fyp-navigation {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: normal;
+  text-transform: capitalize;
+}
+@utility text-fyp-file-name {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 20px;
+}
+@utility text-fyp-metadata {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+}
+@utility text-fyp-system-data {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 21px;
+  text-transform: uppercase;
+}
+
+/* The screens are designed at 1440 × 1024 and fill the window without page
+   scrolling (Bertrand, 2026-10-15). On windows shorter than 1024 the whole UI
+   is zoomed by window height / 1024; src/main.tsx sets --ui-zoom on load and
+   resize. This replaces the 0.9 / 0.8 steps of the 2026-10-08 trial, which
+   still left the Dashboard taller than the window once the footer came back. */
+:root {
+  --ui-zoom: 1;
+  color-scheme: light dark;
+}
+:root[data-theme='light'] {
+  color-scheme: only light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+html {
+  zoom: var(--ui-zoom);
+}
+
+/* Files uses its own laptop layout at full text size. The other screens
+   still use the app shell's viewport scaling. */
+.files-laptop-scale {
+  @media (1024px <= width < 1281px) {
+    zoom: calc(1 / var(--ui-zoom));
+    height: 100dvh;
+    min-height: 100dvh;
+  }
+}
+
+/* Viewport height inside the zoomed page (100vh is zoomed too). */
+@utility h-viewport {
+  height: calc(100vh / var(--ui-zoom));
+}
+@utility min-h-viewport {
+  min-height: calc(100vh / var(--ui-zoom));
+}
+
+body {
+  @apply bg-background font-sans text-primary;
+}
+
+/* Hover on everything clickable (Wir, 2026-10-16). Figma only draws the
+   FYP/Selected fill of menu items and the "⋮" circle (Seann, 275:1885,
+   331:249); the rest is ours until the designers draw it:
+   hover-link  text buttons and links: underline
+   hover-fill  menu items, bordered and icon buttons: FYP/Selected fill
+   hover-dim   filled buttons, already underlined links, "×": 80% opacity */
+@layer base {
+  button:not(:disabled),
+  a[href] {
+    cursor: pointer;
+  }
+}
+/* Only on devices that can hover, like Tailwind's hover: variant, so a tap on
+   a touch screen does not leave the hover look stuck. */
+@utility hover-link {
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      text-decoration-line: underline;
+    }
+  }
+}
+@utility hover-fill {
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      background-color: var(--color-selected);
+    }
+  }
+}
+@utility hover-dim {
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      opacity: 0.8;
+    }
+  }
+}
+
+/* Files list scrollbar (99:1093): 13 wide, 8 wide FYP/Secondary thumb, radius 4. */
+@utility scrollbar-fyp {
+  &::-webkit-scrollbar {
+    width: 13px;
+  }
+  &::-webkit-scrollbar-thumb {
+    border: 2.5px solid transparent;
+    border-radius: 6.5px;
+    background: var(--color-secondary) padding-box;
+  }
+}
+
+/* Upload tray list scrollbar (287:775): 6 gap, 8 wide FYP/Secondary thumb, radius 4. */
+@utility scrollbar-tray {
+  &::-webkit-scrollbar {
+    width: 14px;
+  }
+  &::-webkit-scrollbar-thumb {
+    border-left: 6px solid transparent;
+    border-radius: 4px;
+    background: var(--color-secondary) padding-box;
+  }
+}
+
+/* A single opening gesture gives an empty archive a visible arrival. */
+.archive-box {
+  position: relative;
+  width: 108px;
+  height: 76px;
+  color: var(--color-primary);
+}
+.archive-box__shadow {
+  position: absolute;
+  inset: auto 2px 4px;
+  border-bottom: 1px solid var(--color-border);
+}
+.archive-box__body {
+  position: absolute;
+  inset: auto 16px 6px;
+  height: 37px;
+  display: grid;
+  place-items: center;
+  border: 2px solid currentColor;
+  border-radius: 0 0 3px 3px;
+  background: var(--color-selected);
+}
+.archive-box__body > span {
+  width: 25px;
+  height: 12px;
+  border: 1px solid currentColor;
+  background: var(--color-background);
+}
+.archive-box__lid {
+  position: absolute;
+  inset: auto 11px 43px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-radius: 3px;
+  background: var(--color-background);
+  transform: translate(-2px, -8px) rotate(-12deg);
+  transform-origin: left center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .archive-box__lid {
+    animation: open-archive 460ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+}
+@keyframes open-archive {
+  from { transform: translate(0) rotate(0); }
+  70% { transform: translate(-3px, -10px) rotate(-15deg); }
+}
+
+
+.theme-moon {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: -4px 3px 0 0 currentColor;
+  transform: translate(2px, -2px);
+}
+.theme-sun {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  box-shadow: 0 -9px 0 -4px currentColor, 0 9px 0 -4px currentColor,
+    9px 0 0 -4px currentColor, -9px 0 0 -4px currentColor,
+    6px 6px 0 -4px currentColor, -6px -6px 0 -4px currentColor,
+    6px -6px 0 -4px currentColor, -6px 6px 0 -4px currentColor;
+}
