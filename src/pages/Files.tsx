@@ -235,6 +235,8 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   const [rowMenu, setRowMenu] = useState<{ entry: Entry; top: number } | null>(null)
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [uploadOpen, setUploadOpen] = useState(uploadOnOpen)
+  const [droppedFiles, setDroppedFiles] = useState<File[]>([])
+  const [draggingFiles, setDraggingFiles] = useState(false)
   // The button that opened the current menu; focus returns there after its dialog.
   const opener = useRef<HTMLElement | null>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -608,7 +610,37 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
         {remote.refreshing && <div className="py-2"><LoadingStatus>Refreshing files…</LoadingStatus></div>}
         <span role="status" className="sr-only">{remote.loading ? 'Loading files…' : ''}</span>
         {/* File list; it scrolls inside Main when it is taller than the window. */}
-        <div role="table" aria-label="Files" aria-busy={remote.loading} className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          role="table"
+          aria-label="Files"
+          aria-busy={remote.loading}
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes('Files')) return
+            event.preventDefault()
+            event.dataTransfer.dropEffect = remote.loading || remote.error ? 'none' : 'copy'
+            setDraggingFiles(!remote.loading && !remote.error)
+          }}
+          onDragLeave={(event) => {
+            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+              setDraggingFiles(false)
+            }
+          }}
+          onDrop={(event) => {
+            if (!event.dataTransfer.types.includes('Files')) return
+            event.preventDefault()
+            setDraggingFiles(false)
+            const files = Array.from(event.dataTransfer.files)
+            if (remote.loading || remote.error || !files.length) return
+            setDroppedFiles(files)
+            setUploadOpen(true)
+          }}
+          className="relative flex min-h-0 flex-1 flex-col"
+        >
+          {draggingFiles && !remote.loading && !remote.error && (
+            <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center border-2 border-dashed border-primary bg-background/95 p-4 text-center text-fyp-body text-primary">
+              Drop files to add them to the upload
+            </div>
+          )}
           {/* Header (278:2750): 51 high, padding 15 / 7 / 15 / 12, gap 48, the full
               816 width; NAME takes 230 like the rows, SORT sits in a 55 column. */}
           <div role="row" className={`${headerColumns} border-b border-border py-[15px] pr-[7px] pl-[12px] text-fyp-secondary text-primary`}>
@@ -857,7 +889,11 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
           path={folder}
           user={user.username}
           folderId={USE_MOCKS ? undefined : remote.folderId}
-          onClose={() => setUploadOpen(false)}
+          initialFiles={droppedFiles}
+          onClose={() => {
+            setUploadOpen(false)
+            setDroppedFiles([])
+          }}
           returnFocus={opener.current}
         />
       )}

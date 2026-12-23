@@ -521,23 +521,33 @@ export function SpaceDialog({ need, space, ...common }: Common & { need: number;
 // folder's current names are read from the backend for the space and conflict
 // checks. Replace sends PUT /api/files/{id}/content/, Keep both sends
 // conflict_action=keep_both.
+function mergeUploadFiles(selected: File[], added: File[]) {
+  const byName = new Map(selected.map((file) => [file.name, file]))
+  for (const file of added) {
+    if (!byName.has(file.name)) byName.set(file.name, file)
+  }
+  return Array.from(byName.values())
+}
+
 export function UploadDialog({
   path,
   user,
   folderId,
+  initialFiles,
   onClose,
   returnFocus,
 }: {
   path: string[]
   user: string
   folderId?: number | null
+  initialFiles: File[]
   onClose: () => void
   returnFocus?: HTMLElement | null
 }) {
   const { entries } = useSyncExternalStore(subscribe, getState)
   const api = folderId !== undefined
   const [sessionGeneration] = useState(getSessionGeneration)
-  const [files, setFiles] = useState<File[]>([])
+  const [files, setFiles] = useState(() => mergeUploadFiles([], initialFiles))
   const [step, setStep] = useState<Step>({ kind: 'pick' })
   const [replace, setReplace] = useState<string[]>([])
   const [space, setSpace] = useState<Space>(mockSpace)
@@ -550,9 +560,9 @@ export function UploadDialog({
     : files.filter((f) => entries.some((e) => e.kind === 'file' && e.name === f.name && samePath(e.path, path)))
 
   function add(list: FileList | null) {
-    if (!list) return
-    const names = new Set(files.map((f) => f.name))
-    setFiles([...files, ...[...list].filter((f) => !names.has(f.name))])
+    if (busy || !list?.length) return
+    const added = Array.from(list)
+    setFiles((selected) => mergeUploadFiles(selected, added))
   }
 
   function begin(replaceNames: string[]) {
@@ -643,7 +653,7 @@ export function UploadDialog({
 
   return (
     <Dialog title="Upload files" width="w-[640px]" onClose={onClose} {...common}>
-      <DropZone compact={files.length > 0} onFiles={add} />
+      <DropZone compact={files.length > 0} disabled={busy} onFiles={add} />
       {files.length > 0 && (
         <div className="flex min-h-0 flex-col">
           <ListHeader left={`${plural(files.length, 'file').toUpperCase()} SELECTED`} right={formatBytes(total)} />
@@ -654,7 +664,8 @@ export function UploadDialog({
                 <button
                   type="button"
                   aria-label={`Remove ${f.name}`}
-                  onClick={() => setFiles(files.filter((x) => x !== f))}
+                  disabled={busy}
+                  onClick={() => setFiles((selected) => selected.filter((x) => x !== f))}
                   className="text-fyp-body text-secondary hover:text-primary"
                 >
                   ×
@@ -678,31 +689,33 @@ export function UploadDialog({
 
 // Drop zone: 588 × 280 empty, 120 once files are chosen; dashed 6/4 FYP/Border
 // line, FYP/Selected fill and a FYP/Primary line while files are dragged over.
-function DropZone({ compact, onFiles }: { compact: boolean; onFiles: (files: FileList | null) => void }) {
+function DropZone({ compact, disabled, onFiles }: { compact: boolean; disabled: boolean; onFiles: (files: FileList | null) => void }) {
   const input = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(0) // number of files being dragged, 0 = none
 
   function over(e: DragEvent) {
+    if (!e.dataTransfer.types.includes('Files')) return
     e.preventDefault()
-    setDragging(e.dataTransfer.items.length || 1)
+    e.dataTransfer.dropEffect = disabled ? 'none' : 'copy'
+    setDragging(disabled ? 0 : e.dataTransfer.items.length || 1)
   }
 
   return (
-    <button
-      type="button"
-      data-autofocus
-      onClick={() => input.current?.click()}
+    <div
       onDragEnter={over}
       onDragOver={over}
-      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDragging(0)}
+      onDragLeave={(e) => {
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragging(0)
+      }}
       onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
         setDragging(0)
-        onFiles(e.dataTransfer.files)
+        if (!disabled) onFiles(e.dataTransfer.files)
       }}
       // Figma centres the content and lets it overflow the 25 padding when compact.
       // Hover: the drag-over fill and line (Wir, 2026-10-16).
-      className={`relative flex shrink-0 flex-col items-center justify-center gap-[10px] rounded-[2px] px-[25px] hover:bg-selected hover:text-primary ${compact ? 'h-[120px]' : 'h-[280px]'} ${dragging ? 'bg-selected text-primary' : 'text-border'}`}
+      className={`relative flex shrink-0 flex-col items-center justify-center gap-2 rounded-[2px] px-4 py-3 text-center ${compact ? 'min-h-[120px]' : 'min-h-[280px]'} ${dragging ? 'bg-selected text-primary' : 'text-border'}`}
     >
       <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full">
         <rect
@@ -720,20 +733,28 @@ function DropZone({ compact, onFiles }: { compact: boolean; onFiles: (files: Fil
       <span className="text-fyp-body text-primary">
         {dragging ? 'Release to add files' : compact ? 'Drop more files here' : 'Drop files here'}
       </span>
-      <span className="text-fyp-secondary text-secondary">
-        {dragging ? plural(dragging, 'file') : 'or click to browse your computer'}
-      </span>
+      <button
+        type="button"
+        data-autofocus
+        disabled={disabled}
+        onClick={() => input.current?.click()}
+        className="hover-fill min-h-11 rounded-[2px] border border-nav-line px-3 text-fyp-secondary text-primary focus-visible:outline-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        Browse files
+      </button>
+      <span className="text-fyp-secondary text-secondary">You can select multiple files at once.</span>
       <input
         ref={input}
         type="file"
         multiple
+        disabled={disabled}
         hidden
         onChange={(e) => {
           onFiles(e.target.files)
           e.target.value = ''
         }}
       />
-    </button>
+    </div>
   )
 }
 
