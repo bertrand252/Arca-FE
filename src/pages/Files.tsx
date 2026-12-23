@@ -66,12 +66,14 @@ import {
 
 // Rows 37 high, padding 8 / 11.5, gap 48: checkbox 17, NAME (230 with the
 // Details panel open), TYPE 50, SIZE 65, MODIFIED 140, "⋮" 35.
-// Below 768 (phones): checkbox, name (with size and date under it), "⋮" only.
+// Below 768 (phones): checkbox, file information, and a row actions button.
 // 768–1023 (portrait tablets): every column, 24 apart instead of 48.
 const columns =
-  'grid grid-cols-[17px_minmax(0,1fr)_35px] items-center gap-x-[24px] px-[11.5px] md:grid-cols-[17px_minmax(0,1fr)_50px_65px_140px_35px] lg:gap-x-[48px]'
+  'grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-x-1 md:grid-cols-[17px_minmax(0,1fr)_50px_65px_140px_35px] md:px-[11.5px]'
 const headerColumns =
-  'grid grid-cols-[17px_minmax(0,1fr)_55px] items-center gap-x-[24px] md:grid-cols-[17px_minmax(0,1fr)_50px_65px_140px_55px] lg:gap-x-[48px]'
+  'grid grid-cols-[17px_minmax(0,1fr)_55px] items-center md:grid-cols-[17px_minmax(0,1fr)_50px_65px_140px_55px]'
+const laptopColumns = 'md:max-lg:gap-x-6 lg:max-[1281px]:gap-x-5 min-[1281px]:gap-x-[48px]'
+const narrowDetailsColumns = 'md:max-lg:grid-cols-[17px_minmax(0,1fr)_120px_44px] lg:max-[1281px]:grid-cols-[17px_minmax(0,1fr)_136px_44px] md:max-[1281px]:gap-x-3 min-[1281px]:gap-x-[48px]'
 const wideOnly = 'hidden md:block' // TYPE, SIZE, MODIFIED cells
 // Click areas of the checkbox and "⋮": the full row height, out to the
 // table edge and halfway into the next column (48 / 2), so a near-miss does
@@ -83,11 +85,18 @@ const menuHit = '-mr-[11.5px] -ml-[12px] flex h-11 w-[58.5px] shrink-0 items-cen
 // Toolbar buttons (261:1853): padding 4 / 6, radius 2, icon gap 10,
 // FYP/Selected on hover (as drawn in 253:25817).
 const toolButton = 'hover-fill flex items-center gap-[10px] rounded-[2px] px-[6px] py-[4px] text-fyp-secondary text-primary'
+const touchTool = 'flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-[3px] px-2 text-fyp-secondary font-medium hover-fill'
+const touchOutline = 'max-lg:min-h-11 max-lg:rounded-[3px] max-lg:border max-lg:border-nav-line max-lg:bg-transparent max-lg:px-[10px] max-lg:text-primary'
 
 const dotColor: Record<Protection, string> = {
   protected: 'bg-status-online',
   'no-copy': 'bg-symbol-1',
   pending: 'bg-symbol-2',
+}
+const protectionLabel: Record<Protection, string> = {
+  protected: 'Protected',
+  'no-copy': 'No verified copy',
+  pending: 'Pending verification',
 }
 
 const keyOf = (e: Entry) => [...e.path, e.name].join('/')
@@ -230,7 +239,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   const [sortBy, setSortBy] = useState<SortKey>('name')
   const [newFirst, setNewFirst] = useState(true)
   const [shown, setShown] = useState<Set<Protection>>(new Set()) // Protection filter; empty = all
-  const [sortMenu, setSortMenu] = useState(false)
+  const [sortMenu, setSortMenu] = useState<'toolbar' | 'table' | null>(null)
   const [newMenu, setNewMenu] = useState(false)
   const [rowMenu, setRowMenu] = useState<{ entry: Entry; top: number } | null>(null)
   const [dialog, setDialog] = useState<DialogState | null>(null)
@@ -240,6 +249,8 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   // The button that opened the current menu; focus returns there after its dialog.
   const opener = useRef<HTMLElement | null>(null)
   const list = useRef<HTMLDivElement>(null)
+  const newButton = useRef<HTMLButtonElement>(null)
+  const detailsButton = useRef<HTMLButtonElement>(null)
 
   const store = useSyncExternalStore(subscribe, getState)
   const ordering = apiOrdering(sortBy, newFirst)
@@ -367,7 +378,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
     setSelected(next)
     const last = [...next].reverse().find((key) => allFiles.some((f) => keyOf(f) === key))
     if (!last) setDetailsKey(null)
-    // Not opened below 1024 wide, where the panel would cover the list being ticked.
+    // On phones and tablets, selecting a row leaves the current layout in place.
     else if (detailsKey || matchMedia('(min-width: 1024px)').matches) setDetailsKey(last)
   }
 
@@ -383,6 +394,14 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
     setDialog(null)
     setSelected(new Set())
     setDetailsKey(null)
+    if (opener.current?.matches('[data-selection-action]') && matchMedia('(width < 1024px)').matches) {
+      requestAnimationFrame(() => newButton.current?.focus())
+    }
+  }
+
+  function clearSelectionFromToolbar() {
+    select(new Set())
+    requestAnimationFrame(() => newButton.current?.focus())
   }
 
   function openRowMenu(entry: Entry, button: HTMLElement) {
@@ -395,8 +414,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   function rowAction(kind: RowAction, entry: Entry) {
     setRowMenu(null)
     if (kind === 'versions') {
-      // FILES / VERSIONS keeps the file's Details panel open (328:3), except
-      // below 1024 wide, where the panel would cover the page.
+      // FILES / VERSIONS keeps Details open on desktop (328:3).
       setApiVersions(null)
       setVersionsKey(keyOf(entry))
       setDetailsKey(matchMedia('(min-width: 1024px)').matches ? keyOf(entry) : null)
@@ -404,8 +422,9 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
     } else setDialog(kind === 'download' ? { kind, items: [entry] } : { kind, entry })
   }
 
-  function clickRow(entry: Entry) {
+  function clickRow(entry: Entry, button: HTMLButtonElement) {
     if (entry.kind === 'folder') return open([...entry.path, entry.name])
+    detailsButton.current = button
     setSelected(new Set([keyOf(entry)]))
     setDetailsKey(keyOf(entry))
   }
@@ -429,6 +448,40 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
   const files = listed.length - folders
   const red = listed.filter((e) => e.kind === 'file' && e.protection === 'no-copy').length
   const yellow = listed.filter((e) => e.kind === 'file' && e.protection === 'pending').length
+  const hasSelection = selectedEntries.length > 0
+  const narrowDetails = !!details && !versionsEntry
+  const secondaryColumn = narrowDetails ? 'hidden min-[1281px]:block' : wideOnly
+  const responsiveColumns = narrowDetails ? narrowDetailsColumns : laptopColumns
+  const sortLabel = sortKeys.find(({ key }) => key === sortBy)?.label
+  const sortPopup = sortMenu && (
+    <SortMenu
+      inToolbar={sortMenu === 'toolbar'}
+      sortBy={sortBy}
+      newFirst={newFirst}
+      shown={shown}
+      returnFocus={opener.current}
+      onClose={() => setSortMenu(null)}
+      onSortBy={setSortBy}
+      onNewFirst={setNewFirst}
+      onToggleShown={toggleShown}
+    />
+  )
+  const storageMeter = (mobile: boolean) => (
+    <>
+      {remote.quotaLoading ? <LoadingStatus>Loading storage quota…</LoadingStatus> : (
+        <>
+          <div className={mobile ? 'flex flex-wrap justify-between gap-x-2 font-mono text-xs' : 'flex justify-between'}>
+            {mobile && <span className="text-primary">STORAGE</span>}
+            <span>{storageText}</span>
+            {!mobile && (USE_MOCKS || quota) && <span>{used}%</span>}
+          </div>
+          <div className={mobile ? 'h-[5px] rounded-xs bg-border' : 'h-[10px] bg-secondary'} aria-hidden="true">
+            <div className={`h-full ${used > 85 ? 'bg-symbol-1' : 'bg-primary'}`} style={{ width: `${Math.min(used, 100)}%` }} />
+          </div>
+        </>
+      )}
+    </>
+  )
 
   return (
     <Shell
@@ -441,8 +494,11 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
       padY="lg:py-[22px]"
       fit
       mainLine
+      compactFiles={!versionsEntry}
+      mobileFilesToolbar={!versionsEntry}
       search={
         <SearchBox
+          compact={!versionsEntry}
           value={query}
           onChange={(value) => {
             setQuery(value)
@@ -450,24 +506,40 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
           }}
         />
       }
-      panel={details && <DetailsPanel file={details} loading={detailsLoading} failed={!!detailsResult && !detailsResult.file} onRetry={() => {
+      panel={details && <DetailsPanel file={details} compact={narrowDetails} loading={detailsLoading} failed={!!detailsResult && !detailsResult.file} onRetry={() => {
         setApiDetails(null)
         setDetailsAttempt((attempt) => attempt + 1)
       }} onClose={() => {
         setApiDetails(null)
         setDetailsKey(null)
+        if (detailsButton.current?.isConnected) detailsButton.current.focus()
       }} />}
     >
       <div className="flex min-h-0 flex-1 flex-col">
         {/* Title; "FILES / VERSIONS" while the Versions sub-page is open (328:3). */}
         {/* 101 high, padding bottom 16; the nav row is 23 high with the buttons 33 apart. */}
-        {/* Below 768 the storage block goes under the title, full width. */}
         <section className="flex flex-col gap-[16px] border-b border-border pb-[16px] md:flex-row md:items-end md:justify-between">
           <div className="flex min-w-0 flex-col">
-            <span className="text-fyp-body text-primary">02</span>
-            <h1 className="text-fyp-title text-primary">{versionsEntry ? 'Files / Versions' : 'Files'}</h1>
-            <div className="flex min-h-[23px] flex-wrap items-center gap-y-[6px]">
-              <nav aria-label="History" className="flex gap-[9px]">
+            <span className={`text-fyp-body text-primary ${!versionsEntry ? 'hidden md:block' : ''}`}>02</span>
+            <div className="flex items-center justify-between gap-2">
+              <h1 className={`text-fyp-title text-primary ${!versionsEntry ? 'max-md:text-[36px] max-md:normal-case' : ''}`}>{versionsEntry ? 'Files / Versions' : 'Files'}</h1>
+              {!versionsEntry && (
+                <button
+                  type="button"
+                  aria-label="Upload files"
+                  className="hover-dim flex min-h-11 items-center gap-2 rounded-[3px] bg-primary px-3 text-fyp-secondary font-medium text-background md:hidden"
+                  onClick={(e) => {
+                    opener.current = e.currentTarget
+                    setUploadOpen(true)
+                  }}
+                >
+                  <Icon name="upload" />
+                  Upload
+                </button>
+              )}
+            </div>
+            <div className={`flex min-h-[23px] items-start justify-between gap-y-[6px] pt-2 md:flex-wrap md:items-center md:justify-start md:pt-0 ${folder.length > 1 ? 'max-md:flex-wrap' : ''}`}>
+              <nav aria-label="History" className="flex shrink-0 gap-[2px] max-md:order-2 max-md:ml-auto md:gap-[9px]">
                 {/* On FILES / VERSIONS, Back returns to the file list. */}
                 <NavButton
                   icon="back"
@@ -479,14 +551,14 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                 {/* Reloads the folder, quota and open Details from the API; the mock never changes. */}
                 <NavButton icon="refresh" label="Refresh" onClick={remote.refresh} />
               </nav>
-              <nav aria-label="Breadcrumb" className="ml-[9px] flex flex-wrap items-center gap-[10px] text-fyp-secondary text-secondary">
+              <nav aria-label="Breadcrumb" className={`flex min-w-0 flex-wrap items-center gap-x-2 text-fyp-secondary text-secondary md:ml-[9px] md:gap-[10px] ${folder.length > 1 ? 'max-md:w-full' : ''}`}>
                 {['Home', ...folder].map((name, i) => (
-                  <span key={i} className="flex items-center gap-[10px]">
+                  <span key={i} className="flex min-h-11 min-w-0 items-center gap-2 md:min-h-0 md:gap-[10px]">
                     {i > 0 && <span aria-hidden="true">/</span>}
                     {i === folder.length && !unprotectedOnly && !versionsFile ? (
-                      <span aria-current="page">{name}</span>
+                      <span aria-current="page" className="max-md:[overflow-wrap:anywhere]">{name}</span>
                     ) : (
-                      <button type="button" className="hover-link" onClick={() => open(folder.slice(0, i))}>
+                      <button type="button" className="hover-link max-md:min-h-11 max-md:min-w-11 max-md:text-left max-md:[overflow-wrap:anywhere]" onClick={() => open(folder.slice(0, i))}>
                         {name}
                       </button>
                     )}
@@ -495,18 +567,9 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
               </nav>
             </div>
           </div>
-          <div className="flex w-full shrink-0 flex-col gap-[5px] text-fyp-secondary text-primary md:w-[240px]">
+          <div className={`w-full shrink-0 flex-col gap-[5px] text-fyp-secondary text-primary md:w-[240px] ${versionsEntry ? 'flex' : 'hidden md:flex'} ${narrowDetails ? 'md:max-[1281px]:w-[156px]' : ''}`}>
             <span>STORAGE</span>
-            {remote.quotaLoading ? <LoadingStatus>Loading storage quota…</LoadingStatus> : <>
-            <div className="flex justify-between">
-              <span>{storageText}</span>
-              {(USE_MOCKS || quota) && <span>{used}%</span>}
-            </div>
-            <div className="h-[10px] bg-secondary" aria-hidden="true">
-              {/* Red above 85% (frame 287:2). */}
-              <div className={`h-full ${used > 85 ? 'bg-symbol-1' : 'bg-primary'}`} style={{ width: `${Math.min(used, 100)}%` }} />
-            </div>
-            </>}
+            {storageMeter(false)}
           </div>
         </section>
 
@@ -526,10 +589,18 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
         ) : (
         <>
         {/* Toolbar (261:1853): New, Download (only with a selection), Move, Delete; 61 high, gap 50. */}
-        {/* Below 640 the Download / Move / Delete labels hide (icons only) and the gaps shrink. */}
-        <section className="flex items-center gap-[12px] border-b border-border py-[13px] sm:gap-[50px]">
-          <div className="relative">
+        <section className="relative flex flex-wrap items-center gap-1 py-3 md:border-b md:border-border md:py-[13px] lg:static lg:flex-nowrap lg:max-[1281px]:gap-5 min-[1281px]:gap-[50px]">
+          {hasSelection && (
+            <div className="mr-auto flex items-center gap-1 lg:hidden">
+              <button type="button" aria-label="Clear selection" className={`${touchTool} text-primary`} onClick={clearSelectionFromToolbar}>
+                <Icon name="close" />
+              </button>
+              <span className="text-fyp-secondary font-medium text-primary">{selectedEntries.length} selected</span>
+            </div>
+          )}
+          <div className={`relative ${hasSelection ? 'hidden lg:block' : ''}`}>
             <button
+              ref={newButton}
               type="button"
               aria-haspopup="menu"
               aria-expanded={newMenu}
@@ -537,13 +608,13 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                 opener.current = e.currentTarget
                 setNewMenu(!newMenu)
               }}
-              className="hover-dim flex items-center gap-[10px] rounded-[2px] bg-primary px-[10px] py-[8px] text-fyp-secondary text-background"
+              className={`hover-dim flex items-center gap-[10px] rounded-[2px] bg-primary px-[10px] py-[8px] text-fyp-secondary text-background max-lg:hover:bg-selected ${touchOutline}`}
             >
               <Icon name="plus" />
               New
             </button>
             {newMenu && (
-              <Menu onClose={() => setNewMenu(false)} returnFocus={opener.current} className="top-[40px] left-px w-[200px] rounded-[2px]">
+              <Menu onClose={() => setNewMenu(false)} returnFocus={opener.current} className="top-full left-px w-[200px] rounded-[2px] lg:top-[40px]">
                 <MenuItem
                   className="hover-fill h-[49px] border-b border-border px-[15px]"
                   icon={<Icon name="files" className="h-[13.4px] w-[15.2px]" />}
@@ -567,43 +638,61 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
               </Menu>
             )}
           </div>
-          {selectedEntries.length > 0 && (
+          {!hasSelection && (
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={sortMenu === 'toolbar'}
+              className={`${touchTool} ml-auto text-primary lg:hidden`}
+              onClick={(e) => {
+                opener.current = e.currentTarget
+                setSortMenu(sortMenu === 'toolbar' ? null : 'toolbar')
+              }}
+            >
+              <Icon name="sort" />
+              Sort: {sortLabel}
+            </button>
+          )}
+          {sortMenu === 'toolbar' && <div className="lg:hidden">{sortPopup}</div>}
+          {hasSelection && (
             <button
               type="button"
               onClick={(e) => {
                 opener.current = e.currentTarget
                 setDialog({ kind: 'download', items: selectedEntries })
               }}
-              className={toolButton}
+              className={`${toolButton} max-lg:min-h-11 max-lg:min-w-11 max-lg:justify-center`}
             >
               <Icon name="download" />
-              <span className="sr-only sm:not-sr-only">Download</span>
+              <span className="sr-only md:not-sr-only">Download</span>
             </button>
           )}
           {/* Move and Delete act on one selected item; Figma never dims them. */}
           <button
             type="button"
+            data-selection-action
             disabled={!single}
             onClick={(e) => {
               opener.current = e.currentTarget
               if (single) setDialog({ kind: 'move', entry: single })
             }}
-            className={toolButton}
+            className={`${toolButton} ${touchOutline} max-lg:disabled:opacity-45 ${hasSelection ? '' : 'hidden lg:flex'}`}
           >
             <Icon name="moveFolder" />
-            <span className="sr-only sm:not-sr-only">Move</span>
+            <span>Move</span>
           </button>
           <button
             type="button"
+            data-selection-action
             disabled={!single}
             onClick={(e) => {
               opener.current = e.currentTarget
               if (single) setDialog({ kind: 'delete', entry: single })
             }}
-            className={toolButton}
+            className={`${toolButton} max-lg:min-h-11 max-lg:px-2 max-lg:text-symbol-1 max-lg:disabled:opacity-45 ${hasSelection ? '' : 'hidden lg:flex'}`}
           >
             <Icon name="trashFill" />
-            <span className="sr-only sm:not-sr-only">Delete</span>
+            <span>Delete</span>
           </button>
         </section>
 
@@ -643,7 +732,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
           )}
           {/* Header (278:2750): 51 high, padding 15 / 7 / 15 / 12, gap 48, the full
               816 width; NAME takes 230 like the rows, SORT sits in a 55 column. */}
-          <div role="row" className={`${headerColumns} border-b border-border py-[15px] pr-[7px] pl-[12px] text-fyp-secondary text-primary`}>
+          <div role="row" className={`${headerColumns} ${responsiveColumns} border-b border-border py-[15px] pr-[7px] pl-[12px] text-fyp-secondary text-primary max-md:hidden`}>
             <span role="columnheader" className="flex h-[20px] items-center">
               <button
                 type="button"
@@ -656,10 +745,10 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
               </button>
             </span>
             <SortHeader label="NAME" active={sortBy === 'name'} newFirst={newFirst} onClick={() => sortColumn('name')} />
-            <span role="columnheader" className={wideOnly} aria-sort={sortBy === 'type' ? (newFirst ? 'ascending' : 'descending') : undefined}>
+            <span role="columnheader" className={secondaryColumn} aria-sort={sortBy === 'type' ? (newFirst ? 'ascending' : 'descending') : undefined}>
               TYPE
             </span>
-            <span role="columnheader" className={wideOnly} aria-sort={sortBy === 'size' ? (newFirst ? 'descending' : 'ascending') : undefined}>
+            <span role="columnheader" className={secondaryColumn} aria-sort={sortBy === 'size' ? (newFirst ? 'descending' : 'ascending') : undefined}>
               SIZE
             </span>
             <SortHeader
@@ -674,13 +763,13 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
               <button
                 type="button"
                 aria-haspopup="menu"
-                aria-expanded={sortMenu}
+                aria-expanded={sortMenu === 'table'}
                 onClick={(e) => {
                   opener.current = e.currentTarget
-                  setSortMenu(!sortMenu)
+                  setSortMenu(sortMenu === 'table' ? null : 'table')
                 }}
                 // FYP/Selected at 76% (278:2673), full while open (280:3079) or hovered.
-                className={`-mr-[6px] flex h-[23px] shrink-0 items-center gap-[5px] rounded-[3px] px-[7px] text-fyp-secondary text-primary hover:bg-selected ${sortMenu ? 'bg-selected' : 'bg-selected/76'}`}
+                className={`-mr-[6px] hidden h-[23px] shrink-0 items-center gap-[5px] rounded-[3px] px-[7px] text-fyp-secondary text-primary hover:bg-selected lg:flex ${sortMenu === 'table' ? 'bg-selected' : 'bg-selected/76'}`}
               >
                 <Icon name="sort" />
                 SORT
@@ -693,7 +782,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
             ref={list}
             role="rowgroup"
             onScroll={() => setRowMenu(null)}
-            className="scrollbar-fyp min-h-0 flex-1 overflow-y-auto pr-[3px] [scrollbar-gutter:stable]"
+            className="scrollbar-fyp min-h-0 flex-1 max-md:border-t max-md:border-border md:overflow-y-auto md:pr-[3px] md:[scrollbar-gutter:stable]"
           >
           {remote.loading && (
             <div role="row">
@@ -734,13 +823,12 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                 key={key}
                 role="row"
                 aria-selected={isSelected}
-                // A selected row only shows the checked box (Seann, 261:1853).
-                className={`${columns} relative border-b border-border py-3 [@media(hover:hover)]:has-[[data-open]:hover]:bg-selected`}
+                className={`${columns} ${responsiveColumns} relative border-b border-border py-3 [@media(hover:hover)]:has-[[data-open]:hover]:bg-selected ${isSelected ? 'max-[1281px]:bg-selected' : ''}`}
               >
                 <span role="cell" className="flex h-[20px] items-center">
                   <button
                     type="button"
-                    className={`${checkboxHit} h-11`}
+                    className={`${checkboxHit} h-11 max-md:m-0 max-md:w-11 max-md:justify-center max-md:p-0`}
                     aria-label={`Select ${entry.name}`}
                     aria-pressed={isSelected}
                     onClick={() => toggle(key)}
@@ -750,38 +838,48 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                 </span>
                 {entry.kind === 'file' && (
                   <Dot
-                    className={`pointer-events-none absolute top-1/2 left-[36.5px] -translate-y-1/2 lg:left-[48px] ${dotColor[entry.protection]}`}
+                    className={`pointer-events-none absolute top-1/2 -translate-y-1/2 max-md:hidden min-[1281px]:left-[48px] ${narrowDetails ? 'md:max-[1281px]:left-[30px]' : 'md:max-[1281px]:left-[36.5px]'} ${dotColor[entry.protection]}`}
                   />
                 )}
                 <span role="cell" className="flex min-w-0">
                   <button
                     type="button"
                     data-open
-                    onClick={() => clickRow(entry)}
-                    className="group/name -my-3 flex w-full min-w-0 items-center gap-[25px] py-3 text-left"
+                    onClick={(event) => clickRow(entry, event.currentTarget)}
+                    className={`group/name -my-3 flex w-full min-w-0 items-center gap-2 py-3 text-left max-md:min-h-11 ${narrowDetails ? 'min-[1281px]:gap-[25px]' : 'md:gap-[25px]'}`}
                   >
                     <span className="flex size-[20px] shrink-0 items-center justify-center text-primary">
                       <Icon name={iconFor(entry)} />
                     </span>
                     <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-fyp-body text-primary group-hover/name:underline">{entry.name}</span>
+                      <span className={`text-fyp-body text-primary group-hover/name:underline max-md:line-clamp-2 max-md:font-medium max-md:[overflow-wrap:anywhere] md:truncate ${narrowDetails ? 'md:max-[1281px]:line-clamp-2 md:max-[1281px]:whitespace-normal md:max-[1281px]:[overflow-wrap:anywhere]' : ''}`}>{entry.name}</span>
                       {/* Unprotected filter and search list files from every folder:
                           their folder goes under the name (no Figma frame yet). */}
                       {(unprotectedOnly || query.trim()) && (
                         <span className="truncate text-fyp-secondary text-secondary">/ {entry.path.join(' / ')}</span>
                       )}
-                      {/* Phones: size and date under the name instead of their columns. */}
-                      <span className="whitespace-pre text-fyp-secondary text-secondary md:hidden">
-                        {entry.kind === 'folder' ? 'Folder' : entry.size}
-                        {entry.modified !== '—' && ` · ${entry.modified}`}
+                      <span className="text-[13px] leading-[18px] text-secondary md:hidden">
+                        {entry.kind === 'folder' ? 'Folder' : [entry.type, entry.size, entry.modified]
+                          .filter((value) => value && value !== '—').join(' · ')}
                       </span>
+                      {narrowDetails && (
+                        <span className="hidden text-[13px] leading-[18px] text-secondary md:max-[1281px]:block">
+                          {entry.kind === 'folder' ? 'Folder' : [entry.type, entry.size].filter(Boolean).join(' · ')}
+                        </span>
+                      )}
+                      {entry.kind === 'file' && (
+                        <span className="mt-0.5 flex items-center gap-1.5 text-xs text-secondary md:hidden">
+                          <Dot className={dotColor[entry.protection]} />
+                          {protectionLabel[entry.protection]}
+                        </span>
+                      )}
                     </span>
                   </button>
                 </span>
-                <span role="cell" className={`${wideOnly} text-fyp-secondary text-secondary`}>
+                <span role="cell" className={`${secondaryColumn} text-fyp-secondary text-secondary`}>
                   {entry.kind === 'folder' ? 'Folder' : entry.type}
                 </span>
-                <span role="cell" className={`${wideOnly} text-fyp-secondary text-secondary`}>
+                <span role="cell" className={`${secondaryColumn} text-fyp-secondary text-secondary`}>
                   {entry.kind === 'folder' ? '—' : entry.size}
                 </span>
                 <span role="cell" className={`${wideOnly} text-fyp-secondary whitespace-pre text-secondary`}>
@@ -790,7 +888,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                 <span role="cell" className="flex h-[20px] items-center justify-end">
                   <button
                     type="button"
-                    className={`${menuHit} group`}
+                    className={`${menuHit} group max-md:m-0 max-md:w-11 max-md:justify-center max-md:p-0 lg:max-[1281px]:-ml-2`}
                     aria-label={`Actions for ${entry.name}`}
                     aria-haspopup="menu"
                     aria-expanded={rowMenu?.entry === entry}
@@ -798,7 +896,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
                   >
                     {/* 22 × 22 FYP/Selected circle while the menu is open (275:1994), also on hover. */}
                     <span
-                      className={`-mr-[9.5px] flex size-[22px] items-center justify-center rounded-full text-primary group-hover:bg-selected ${rowMenu?.entry === entry ? 'bg-selected' : ''}`}
+                      className={`flex size-[22px] items-center justify-center rounded-full text-primary group-hover:bg-selected md:-mr-[9.5px] ${rowMenu?.entry === entry ? 'bg-selected' : ''}`}
                     >
                       <Icon name="kebab" />
                     </span>
@@ -817,18 +915,7 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
             onAction={(kind) => rowAction(kind, rowMenu.entry)}
           />
         )}
-        {sortMenu && (
-          <SortMenu
-            sortBy={sortBy}
-            newFirst={newFirst}
-            shown={shown}
-            returnFocus={opener.current}
-            onClose={() => setSortMenu(false)}
-            onSortBy={setSortBy}
-            onNewFirst={setNewFirst}
-            onToggleShown={toggleShown}
-          />
-        )}
+        {sortMenu === 'table' && <div className="hidden lg:contents">{sortPopup}</div>}
         </div>
         </>
         )}
@@ -930,6 +1017,11 @@ export function Files({ user, unprotectedOnly: initialFilter, uploadOnOpen, onLo
           )}
         </section>
       )}
+      {!versionsEntry && (
+        <section aria-label="Personal storage" className="mt-auto flex flex-col gap-2 border-t border-border pt-3 text-secondary md:hidden">
+          {storageMeter(true)}
+        </section>
+      )}
     </Shell>
   )
 }
@@ -966,6 +1058,7 @@ function SortHeader({
 // The menu stays open so several choices can be made; Escape or a click
 // outside closes it.
 function SortMenu({
+  inToolbar,
   sortBy,
   newFirst,
   shown,
@@ -975,6 +1068,7 @@ function SortMenu({
   onNewFirst,
   onToggleShown,
 }: {
+  inToolbar: boolean
   sortBy: SortKey
   newFirst: boolean
   shown: Set<Protection>
@@ -986,7 +1080,7 @@ function SortMenu({
 }) {
   const label = 'flex h-[32px] items-center font-sans text-[10px] leading-[13px] font-normal text-primary'
   return (
-    <Menu onClose={onClose} returnFocus={returnFocus} label="Sort" className="top-[38px] right-[7px] w-[196px] px-[16px] py-[12px] shadow-menu">
+    <Menu onClose={onClose} returnFocus={returnFocus} label="Sort" className={`${inToolbar ? 'top-full right-0' : 'top-[38px] right-[7px]'} w-[196px] px-[16px] py-[12px] shadow-menu`}>
       {/* Figma labels both of the first two groups "Sort by". */}
       <span className={label}>Sort by</span>
       {sortKeys.map(({ key, label }) => (
@@ -1030,7 +1124,7 @@ function SortItem({
       role={role}
       aria-checked={checked}
       onClick={onClick}
-      className="hover-fill flex h-[32px] shrink-0 items-center gap-[10px] text-left text-fyp-secondary text-primary outline-none focus-visible:bg-selected"
+      className="hover-fill flex h-11 shrink-0 items-center gap-[10px] text-left text-fyp-secondary text-primary outline-none focus-visible:bg-selected lg:h-[32px]"
     >
       <span className="flex size-[20px] shrink-0 items-center justify-center">{checked && <Icon name="check" />}</span>
       {children}
@@ -1043,7 +1137,7 @@ function SortItem({
 // its left. Items 32 high, padding 0 / 5, FYP/Selected on hover; Delete has a
 // line on top and the red trash without the square of the older 188:12348.
 // Folders get the same items (Bertrand, 2026-10-15).
-const rowItem = 'h-[32px] px-[5px] outline-none hover:bg-selected focus-visible:bg-selected disabled:hover:bg-transparent'
+const rowItem = 'h-11 px-[5px] outline-none hover:bg-selected focus-visible:bg-selected disabled:hover:bg-transparent lg:h-[32px]'
 
 function RowMenu({
   entry,
@@ -1063,7 +1157,7 @@ function RowMenu({
       onClose={onClose}
       returnFocus={returnFocus}
       style={{ top }}
-      className="right-[51.7px] w-[196px] px-[16px] py-[12px] shadow-menu"
+      className="right-11 w-[196px] px-[16px] py-[12px] shadow-menu md:right-[51.7px]"
       label={`Actions for ${entry.name}`}
     >
       {/* A folder downloads as one ZIP with everything inside. */}
@@ -1099,14 +1193,14 @@ function RowMenu({
   )
 }
 
-function SearchBox({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function SearchBox({ value, onChange, compact }: { value: string; onChange: (value: string) => void; compact: boolean }) {
   return (
-    <label className="flex h-11 w-full items-center gap-[15px] rounded-[2px] border border-border px-4 focus-within:outline-2 focus-within:outline-focus-ring lg:w-[641px]">
+    <label className={`flex h-11 w-full items-center gap-[15px] rounded-[2px] border border-border px-4 focus-within:outline-2 focus-within:outline-focus-ring ${compact ? 'min-[1281px]:w-[641px]' : 'lg:w-[641px]'}`}>
       <Icon name="search" className="text-primary" />
       <input
         type="search"
         aria-label="Search files"
-        placeholder="Search files, folders, or keywords..."
+        placeholder="Search files and folders"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="h-full min-w-0 flex-1 bg-transparent text-fyp-body text-primary outline-none placeholder:text-secondary"
@@ -1122,9 +1216,9 @@ function NavButton({ icon, label, disabled, onClick }: { icon: IconName; label: 
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="hover-fill relative size-[24px] border border-nav-line text-nav-ink disabled:opacity-30"
+      className={`hover-fill relative grid size-11 place-items-center rounded-[3px] text-nav-ink disabled:opacity-50 md:size-[24px] md:rounded-none md:border md:border-nav-line md:disabled:opacity-30 ${icon === 'refresh' ? 'max-md:border max-md:border-nav-line' : ''}`}
     >
-      <Icon name={icon} className="absolute -inset-px" />
+      <Icon name={icon} className="size-[30px] md:absolute md:-inset-px md:size-6" />
     </button>
   )
 }
@@ -1135,32 +1229,31 @@ function Dot({ className }: { className: string }) {
 
 function Legend({ className, children }: { className: string; children: ReactNode }) {
   return (
-    <span className="flex items-center gap-[10px]">
+    <span className="hidden items-center gap-[10px] md:flex">
       <Dot className={className} />
       {children}
     </span>
   )
 }
 
-function DetailsPanel({ file, loading, failed, onClose, onRetry }: { file: FileEntry; loading: boolean; failed: boolean; onClose: () => void; onRetry: () => void }) {
+function DetailsPanel({ file, compact, loading, failed, onClose, onRetry }: { file: FileEntry; compact: boolean; loading: boolean; failed: boolean; onClose: () => void; onRetry: () => void }) {
   const section = 'flex flex-col gap-[5px] border-b border-border pb-[15px]'
   return (
-    // 293 wide, padding 15 / 23.5 (Seann, 278:2902).
-    // Below 1024 it covers the screen, above the bottom nav; "×" closes it.
+    // Phones use a full-screen view. Tablets and desktops keep the list beside it.
     <aside
       aria-label="Details"
-      className="fixed inset-0 z-40 flex w-full flex-col gap-[10px] overflow-y-auto bg-background px-[16px] py-[15px] lg:static lg:z-auto lg:w-[293px] lg:shrink-0 lg:px-[23.5px]"
+      className={`fixed inset-0 z-40 flex w-full flex-col gap-[10px] overflow-y-auto bg-background px-4 py-[15px] md:static md:z-auto md:w-[clamp(230px,30%,280px)] md:shrink-0 md:max-lg:border-l md:max-lg:border-border lg:w-[293px] lg:px-[23.5px] ${compact ? 'lg:max-[1281px]:w-[264px] lg:max-[1281px]:px-5' : ''}`}
     >
-      <div className="flex justify-between border-b border-border pb-[15px]">
-        <div className="flex min-w-0 flex-col gap-[5px]">
-          <span className="flex size-[32px] items-center justify-center text-symbol-1">
+      <div className="flex justify-between border-b border-border pb-[15px] md:max-lg:grid md:max-lg:grid-cols-[minmax(0,1fr)_44px] md:max-lg:gap-y-1">
+        <div className="flex min-w-0 flex-col gap-[5px] md:max-lg:contents">
+          <span className="flex size-[32px] items-center justify-center text-symbol-1 md:max-lg:col-start-1 md:max-lg:row-start-1 md:max-lg:self-center">
             {/* Same vectors as the row icons at 1.6× (Figma 24 × 30.4). */}
             <Icon name={file.type === 'PDF' ? 'pdf' : 'file'} className="h-[30.4px] w-[24px]" />
           </span>
-          <h2 className="truncate text-fyp-file-name text-primary">{file.name}</h2>
-          <span className="text-fyp-secondary text-secondary">{file.type} File</span>
+          <h2 className={`truncate text-fyp-file-name text-primary md:max-lg:col-span-2 md:max-lg:row-start-2 md:max-lg:whitespace-normal md:max-lg:[overflow-wrap:anywhere] ${compact ? 'lg:max-[1281px]:whitespace-normal lg:max-[1281px]:[overflow-wrap:anywhere]' : ''}`}>{file.name}</h2>
+          <span className="text-fyp-secondary text-secondary md:max-lg:col-span-2 md:max-lg:row-start-3">{file.type} File</span>
         </div>
-        <button type="button" aria-label="Close details" onClick={onClose} className="hover-dim self-start text-fyp-body text-primary">
+        <button type="button" aria-label="Close details" onClick={onClose} className={`hover-dim self-start text-fyp-body text-primary md:max-lg:col-start-2 md:max-lg:row-start-1 md:max-lg:grid md:max-lg:size-11 md:max-lg:place-items-center md:max-lg:rounded-[3px] md:max-lg:border md:max-lg:border-nav-line ${compact ? 'lg:max-[1281px]:size-9 lg:max-[1281px]:shrink-0 lg:max-[1281px]:rounded-[3px] lg:max-[1281px]:border lg:max-[1281px]:border-nav-line' : ''}`}>
           ×
         </button>
       </div>
@@ -1203,7 +1296,7 @@ function Field({ label, mono = false, children }: { label: string; mono?: boolea
   return (
     <div className="flex flex-col gap-[5px]">
       <dt className="text-fyp-secondary text-secondary">{label}</dt>
-      <dd className={`whitespace-pre text-primary ${mono ? 'text-fyp-metadata' : 'text-fyp-secondary'}`}>{children}</dd>
+      <dd className={`whitespace-pre text-primary md:max-[1281px]:whitespace-pre-wrap md:max-[1281px]:[overflow-wrap:anywhere] ${mono ? 'text-fyp-metadata' : 'text-fyp-secondary'}`}>{children}</dd>
     </div>
   )
 }
