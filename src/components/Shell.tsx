@@ -33,6 +33,8 @@ type ShellProps = {
   // inside if it ever overflows. Dashboard and Files use it.
   fit?: boolean
   mainLine?: boolean // 1px FYP/Border line on Main's right (Files)
+  mobileFilesToolbar?: boolean // the Files heading owns the phone upload action
+  compactFiles?: boolean // use a narrower sidebar and preserve text size on laptops
   children: ReactNode
 }
 
@@ -48,6 +50,8 @@ export function Shell({
   panel,
   fit,
   mainLine,
+  mobileFilesToolbar,
+  compactFiles,
   children,
 }: ShellProps) {
   // Below 1024 wide (phones, portrait tablets; no Figma frames yet, Bertrand
@@ -56,11 +60,11 @@ export function Shell({
   // (src/main.tsx).
   const [menuOpen, setMenuOpen] = useState(false)
   return (
-    <div className={`flex min-h-viewport flex-col ${fit ? 'lg:h-viewport' : ''}`}>
+    <div className={`flex min-h-viewport flex-col ${fit ? 'lg:h-viewport' : ''} ${compactFiles ? 'files-laptop-scale' : ''}`}>
       <div
-        className={`flex flex-1 flex-col lg:grid lg:grid-cols-[260px_1fr] ${fit ? 'lg:min-h-0 lg:grid-rows-[83px_minmax(0,1fr)]' : 'lg:grid-rows-[83px_1fr]'}`}
+        className={`flex flex-1 flex-col lg:grid lg:grid-cols-[260px_1fr] ${fit ? 'lg:min-h-0 lg:grid-rows-[83px_minmax(0,1fr)]' : 'lg:grid-rows-[83px_1fr]'} ${compactFiles ? 'lg:max-[1281px]:grid-cols-[172px_minmax(0,1fr)] lg:max-[1281px]:grid-rows-[64px_minmax(0,1fr)]' : ''}`}
       >
-        <Sidebar active={active} onNavigate={onNavigate} />
+        <Sidebar active={active} onNavigate={onNavigate} compactFiles={compactFiles} />
         {menuOpen && (
           <SidebarDrawer
             active={active}
@@ -78,13 +82,15 @@ export function Shell({
           onMenu={() => setMenuOpen(true)}
           onNavigate={onNavigate}
           search={search}
+          mobileFilesToolbar={mobileFilesToolbar}
+          compactFiles={compactFiles}
         />
         {/* Below 1024 the search box is its own row under the top bar and scrolls
             away with the page; only the top bar stays (Bertrand, 2026-10-29). */}
         {search && <div className="border-b border-border px-[16px] py-[12px] lg:hidden">{search}</div>}
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <main
-            className={`flex min-h-0 min-w-0 flex-1 flex-col px-[16px] py-[16px] lg:px-[35px] ${padY} ${fit ? 'lg:overflow-y-auto' : ''} ${mainLine ? 'lg:border-r lg:border-border' : ''}`}
+            className={`flex min-h-0 min-w-0 flex-1 flex-col px-[16px] py-[16px] lg:px-[35px] ${padY} ${fit ? 'lg:overflow-y-auto' : ''} ${mainLine ? 'lg:border-r lg:border-border' : ''} ${compactFiles ? 'lg:max-[1281px]:px-5 lg:max-[1281px]:py-4' : ''}`}
           >
             {children}
           </main>
@@ -164,15 +170,15 @@ function HomeLink({
   )
 }
 
-function Sidebar({ active, onNavigate, drawer = false }: { active: Screen; onNavigate: (screen: Screen) => void; drawer?: boolean }) {
+function Sidebar({ active, onNavigate, drawer = false, compactFiles }: { active: Screen; onNavigate: (screen: Screen) => void; drawer?: boolean; compactFiles?: boolean }) {
   return (
     <aside
-      className={`row-span-2 flex-col gap-[30px] border-r border-primary pt-[30px] pl-[30px] ${drawer ? 'flex flex-1' : 'hidden lg:flex'}`}
+      className={`row-span-2 flex-col gap-[30px] border-r border-primary pt-[30px] pl-[30px] ${drawer ? 'flex flex-1' : 'hidden lg:flex'} ${compactFiles ? 'lg:max-[1281px]:gap-6 lg:max-[1281px]:pt-5 lg:max-[1281px]:pl-4' : ''}`}
     >
-      <div className="w-[199px] border-b border-border pb-[5px]">
-        <HomeLink onNavigate={onNavigate} className="block w-[152px]">
-          <ArcaSidebarLogo className="block h-[37px] w-[152px] text-primary" />
-          <p className="w-[152px] font-mono text-[11px] leading-[normal] font-normal text-primary uppercase">
+      <div className={`w-[199px] border-b border-border pb-[5px] ${compactFiles ? 'lg:max-[1281px]:w-[140px]' : ''}`}>
+        <HomeLink onNavigate={onNavigate} className={`block w-[152px] ${compactFiles ? 'lg:max-[1281px]:w-[140px]' : ''}`}>
+          <ArcaSidebarLogo className="block h-[37px] w-full text-primary" />
+          <p className={`font-mono text-[11px] leading-[normal] font-normal text-primary uppercase ${compactFiles ? 'lg:max-[1281px]:text-[10px]' : ''}`}>
             Private digital archive
           </p>
         </HomeLink>
@@ -189,12 +195,12 @@ function Sidebar({ active, onNavigate, drawer = false }: { active: Screen; onNav
                   onNavigate(item.id)
                 }}
                 aria-current={item.id === active ? 'page' : undefined}
-                className="group relative flex h-[21px] items-center gap-[30px] text-fyp-system-data"
+                className={`group relative flex h-[21px] items-center gap-[30px] text-fyp-system-data ${compactFiles ? 'lg:max-[1281px]:gap-3' : ''}`}
               >
                 {/* Active: FYP/Selected with the 6px bar. Hover: the same fill without the bar. */}
                 <span
                   aria-hidden="true"
-                  className={`absolute top-[-11px] left-[-30px] h-[44px] w-[259px] bg-selected ${item.id === active ? 'border-l-[6px] border-primary' : 'hidden group-hover:block'}`}
+                  className={`absolute top-[-11px] left-[-30px] h-[44px] w-[259px] bg-selected ${item.id === active ? 'border-l-[6px] border-primary' : 'hidden group-hover:block'} ${compactFiles ? 'lg:max-[1281px]:-left-4 lg:max-[1281px]:w-[171px]' : ''}`}
                 />
                 <Icon name={item.icon} className="relative text-primary" />
                 <span className="relative w-[20px] text-secondary">{item.number}</span>
@@ -215,6 +221,8 @@ function TopBar({
   onMenu,
   onNavigate,
   search,
+  mobileFilesToolbar,
+  compactFiles,
 }: {
   user: User
   onLogout: () => Promise<void>
@@ -222,27 +230,29 @@ function TopBar({
   onMenu: () => void
   onNavigate: (screen: Screen) => void
   search?: ReactNode
+  mobileFilesToolbar?: boolean
+  compactFiles?: boolean
 }) {
   return (
     // Below 1024: burger and logo on the left, and the bar sticks to the top of
     // the window while the page scrolls (the search row is in Shell, under it).
-    <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border bg-background px-[12px] py-[12px] sm:px-[16px] lg:static lg:z-auto lg:px-[33px] lg:py-0">
+    <header className={`sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border bg-background px-[12px] py-[12px] sm:px-[16px] lg:static lg:z-auto lg:px-[33px] lg:py-0 ${mobileFilesToolbar ? 'max-md:py-2' : ''}`}>
       <div className="flex shrink-0 items-center gap-2 sm:gap-[16px] lg:hidden">
-        <button type="button" aria-label="Open menu" onClick={onMenu} className="hover-dim flex size-[24px] items-center justify-center text-primary">
+        <button type="button" aria-label="Open menu" onClick={onMenu} className={`hover-dim flex size-[24px] items-center justify-center text-primary ${mobileFilesToolbar ? 'max-md:size-11' : ''}`}>
           <Icon name="menu" />
         </button>
-        <HomeLink onNavigate={onNavigate} className="flex">
+        <HomeLink onNavigate={onNavigate} className={`flex items-center ${mobileFilesToolbar ? 'max-md:min-h-11' : ''}`}>
           <ArcaSidebarLogo className="h-[28px] w-[90px] text-primary sm:w-[115px]" />
         </HomeLink>
       </div>
-      {search ? <div className="hidden lg:block">{search}</div> : <span className="hidden lg:block" />}
+      {search ? <div className={`hidden lg:block ${compactFiles ? 'lg:max-[1281px]:w-full lg:max-[1281px]:max-w-[520px] lg:max-[1281px]:min-w-0' : ''}`}>{search}</div> : <span className="hidden lg:block" />}
       {/* Upload icon 15 × 19, 25 before the user name (Seann's Files frames, back on 2026-10-29). */}
-      <div className="relative flex min-w-0 items-center gap-1 text-primary sm:gap-[12px]">
-        <button type="button" aria-label="Upload files" onClick={onUpload} className="hover-fill grid size-11 shrink-0 place-items-center rounded-[3px] active:bg-selected focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+      <div className={`relative flex min-w-0 items-center gap-1 text-primary sm:gap-[12px] ${compactFiles ? 'lg:max-[1281px]:shrink-0 lg:max-[1281px]:max-w-[38%]' : ''}`}>
+        <button type="button" aria-label="Upload files" onClick={onUpload} className={`hover-fill grid size-11 shrink-0 place-items-center rounded-[3px] active:bg-selected focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${mobileFilesToolbar ? 'max-md:hidden' : ''}`}>
           <Icon name="upload" />
         </button>
         <ThemeSwitch />
-        <AccountMenu user={user} onLogout={onLogout} />
+        <AccountMenu user={user} onLogout={onLogout} mobileFilesToolbar={mobileFilesToolbar} />
       </div>
     </header>
   )
@@ -270,24 +280,25 @@ function Footer({ uptime: mockUptime }: { uptime: string }) {
     return () => { active = false }
   }, [])
   return (
-    // Below 1024 the two groups stack.
-    <footer className="flex flex-col items-start gap-[8px] border-t border-border px-[16px] pt-[18px] pb-[28px] font-sans text-[12px] leading-[15px] font-normal text-secondary lg:flex-row lg:items-center lg:justify-between lg:px-[30px] lg:pb-[28px]">
-      <p className="flex items-center gap-[17px]">
+    <footer className="flex flex-col items-center gap-2 border-t border-border px-4 pt-[18px] pb-7 text-center font-sans text-[12px] leading-[15px] font-normal text-secondary md:items-start md:text-left lg:flex-row lg:items-center lg:justify-between lg:px-[30px]">
+      <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 md:gap-x-[17px]">
         <span>ARCA</span>
         <span>/</span>
         <span>PRIVATE DIGITAL ARCHIVE</span>
       </p>
-      <p className="flex items-center gap-[13px]">
-        <span className="size-[7px] rounded-full bg-status-online" />
-        <span>SYSTEM ONLINE</span>
-        <span aria-hidden="true">|</span>
-        <span>UPTIME {uptime ?? 'Loading…'}</span>
+      <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 md:gap-x-[13px]">
+        <span className="inline-flex items-center gap-2 whitespace-nowrap md:gap-[13px]">
+          <span aria-hidden="true" className="size-[7px] shrink-0 rounded-full bg-status-online" />
+          SYSTEM ONLINE
+        </span>
+        <span aria-hidden="true" className="hidden md:inline">|</span>
+        <span className="whitespace-nowrap">UPTIME {uptime ?? 'Loading…'}</span>
       </p>
     </footer>
   )
 }
 
-function AccountMenu({ user, onLogout }: { user: User; onLogout: () => Promise<void> }) {
+function AccountMenu({ user, onLogout, mobileFilesToolbar }: { user: User; onLogout: () => Promise<void>; mobileFilesToolbar?: boolean }) {
   const [open, setOpen] = useState(false)
   const [logoutState, setLogoutState] = useState<'idle' | 'pending' | 'failed'>('idle')
   const pending = logoutState === 'pending'
@@ -309,7 +320,7 @@ function AccountMenu({ user, onLogout }: { user: User; onLogout: () => Promise<v
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => { if (!pending) setOpen((v) => !v) }}
-        className="hover-link flex min-w-0 items-center gap-2 text-fyp-body text-primary sm:gap-[15px]"
+        className={`hover-link flex min-w-0 items-center gap-2 text-fyp-body text-primary sm:gap-[15px] ${mobileFilesToolbar ? 'max-md:min-h-11 max-md:min-w-11' : ''}`}
       >
         <span className="truncate">{user.username}</span>
         <Icon name="caret" className="shrink-0" />

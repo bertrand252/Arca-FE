@@ -122,6 +122,16 @@ html {
   zoom: var(--ui-zoom);
 }
 
+/* Files uses its own laptop layout at full text size. The other screens
+   still use the app shell's viewport scaling. */
+.files-laptop-scale {
+  @media (1024px <= width < 1281px) {
+    zoom: calc(1 / var(--ui-zoom));
+    height: 100dvh;
+    min-height: 100dvh;
+  }
+}
+
 /* Viewport height inside the zoomed page (100vh is zoomed too). */
 @utility h-viewport {
   height: calc(100vh / var(--ui-zoom));
